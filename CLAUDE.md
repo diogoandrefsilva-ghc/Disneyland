@@ -1,0 +1,76 @@
+# Disneyland — guia para o assistente
+
+O plano da viagem à Disneyland Paris (**10–13 de dezembro de 2026**, quinta
+a domingo; Hotel Cheyenne; com a filha de 3 anos e meio, fã de Frozen e
+princesas) numa app, em vez de PDF ou notas. É para duas pessoas: o Diogo e
+a Margarida. **Sem build, sem npm.** Site estático (GitHub Pages, a partir de
+`main`), PWA. Dados e login em **Supabase**: o **mesmo projeto** das outras
+apps (`gjweqwfbnkgnibhajldc`), no schema próprio `disney`.
+
+O repositório é **público**: nunca pôr emails nem segredos nos ficheiros. A
+anon key em `app.js` é pública de propósito (tal como nas outras apps).
+
+## Estrutura
+- `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
+  `page-sem-acesso`), e a app com 4 separadores (`s-dia` Plano, `s-vivo` Ao
+  vivo, `s-avisos` Avisos, `s-mais` Mais) e a folha `#folha` (editar item,
+  ver atração).
+- `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
+  pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
+  AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · ECRÃ AO VIVO ·
+  ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · NOTIFICAÇÕES PUSH · ARRANQUE.
+- `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
+- `sw.js` — service worker: rede primeiro para html/js/css, cache para o
+  resto; recebe os push e abre a app no sítio do aviso.
+- `db/disney.sql` — schema, funções, RLS (idempotente).
+- `db/plano-inicial.sql` — a proposta de plano (só insere com o plano vazio).
+- `db/vigia-cron.sql` — o pg_cron que chama a vigia de 5 em 5 minutos.
+- `supabase/functions/disney-vigia/index.ts` — a Edge Function "vigia".
+
+## Dados
+- `disney.allowed_users` (quem entra) e `disney.config` (`admin_email`).
+  Semeados a partir de `planoferias.members`. O admin dá e tira acesso na
+  app (Mais › Quem tem acesso → `acesso_adicionar`/`acesso_retirar`).
+- `disney.plano` — um item por linha: `dia`, `hora` (hora LOCAL), `fuso`
+  (`Europe/Paris` ou `Europe/Lisbon`: o 1.º dia começa em Lisboa), `tipo`,
+  `parque` (`dlp`/`daw`/`hotel`/`aeroporto`), `entidade_id` (id da
+  api.themeparks.wiki: é o que dá o estado ao vivo e os avisos),
+  `lembrar_min` (lembrete push X min antes), `feito`.
+- `disney.avisos` — histórico do que a vigia mandou; `chave` UNIQUE impede
+  o mesmo aviso duas vezes.
+- `disney.estado` — memória da vigia (`vigia`) e a última volta (`ultima`).
+- `disney.push_subscriptions` — só pelas funções `push_registar`/
+  `push_retirar`/`push_estado` e pela Edge Function (sem policies).
+- REST sempre com `Accept-Profile`/`Content-Profile: disney` (o schema tem
+  de estar em Settings › API › Exposed schemas).
+
+## Fontes externas
+- **api.themeparks.wiki** (não oficial; lê a app da Disney): `/live`
+  (estado, espera, sessões de HOJE) e `/schedule` (horários dos parques e
+  Extra Magic Time). Disneyland Park `dae968d5-…`, Disney Adventure World
+  (antigo Walt Disney Studios) `ca888437-…`. As sessões dos espetáculos só
+  existem para o dia corrente.
+- **api.open-meteo.com** — previsão hora a hora para Marne-la-Vallée.
+- A app lê as duas diretamente (CORS aberto); a vigia também.
+
+## A vigia (`disney-vigia`)
+`verify_jwt` ligado. Ações: `chave` (VAPID pública), `vigiar` (cron com a
+service role, ou "Verificar agora" na app), `teste` (push só para quem pede).
+Compara com o que viu da última vez e avisa: horário de parque mudou;
+atração do plano parada ≥10 min (só se o item ainda está por fazer) e quando
+volta; em obras; sessões de um espetáculo do plano mudaram ou sumiram;
+chuva nas próximas 3 h; resumo às 7h e na véspera às 20:30; lembretes. A
+primeira volta só aprende (não avisa "mudou"). Secrets VAPID partilhados com
+as outras apps. Publicar: `supabase functions deploy disney-vigia` (ou pelo
+MCP do Supabase).
+
+O cron corre de 8 a 14 de dezembro; depois da viagem:
+`SELECT cron.unschedule('disney-vigia');`.
+
+## Notificações
+Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no
+ecrã principal (Partilhar › Adicionar ao ecrã principal).
+
+## Versões
+`APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
+também `CACHE_NAME` em `sw.js` quando se muda o que está em cache.

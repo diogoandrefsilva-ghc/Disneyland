@@ -1,0 +1,967 @@
+/* Disneyland — o nosso plano (10–13 dez 2026).
+   Sem build, sem npm. Script normal (NÃO module): há onclick="…" no HTML,
+   as funções têm de ser globais. Secções (grep pelo título):
+   CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS (plano, avisos) ·
+   AO VIVO (themeparks.wiki) · METEOROLOGIA (open-meteo) · NAVEGAÇÃO ·
+   ECRÃ DO PLANO · ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM ·
+   NOTIFICAÇÕES PUSH · ARRANQUE */
+
+/* ── CONFIG ──────────────────────────────────────────────────────────── */
+const APP_BUILD = 1;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
+// Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
+const SB_SCHEMA = 'disney';
+const SESSION_KEY = 'disney_sb_session';
+const FN_VIGIA = SB_URL + '/functions/v1/disney-vigia';
+const TP_API = 'https://api.themeparks.wiki/v1';
+const TZ = 'Europe/Paris';
+
+const PARQUES = {
+  dlp: { id: 'dae968d5-630d-4719-8b06-3d107e944401', nome: 'Disneyland Park', curto: 'Disneyland', ic: '🏰' },
+  daw: { id: 'ca888437-ebb4-4d50-aed2-d227f7096968', nome: 'Disney Adventure World', curto: 'Adventure World', ic: '❄️' },
+};
+const LOCAIS = { dlp: 'Disneyland Park', daw: 'Adventure World', hotel: 'Hotel Cheyenne', aeroporto: 'Aeroporto' };
+const DIAS = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
+const METEO_URL = 'https://api.open-meteo.com/v1/forecast?latitude=48.8722&longitude=2.7758'
+  + '&hourly=precipitation_probability,precipitation,temperature_2m,weather_code'
+  + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunset'
+  + '&timezone=Europe%2FParis&start_date=2026-12-09&end_date=2026-12-14';
+
+const TIPOS = {
+  voo: ['✈️', 'Voo'], transporte: ['🚌', 'Transporte'], hotel: ['🏨', 'Hotel'],
+  atracao: ['🎢', 'Atração'], espetaculo: ['🎭', 'Espetáculo'], personagem: ['🤝', 'Personagens'],
+  refeicao: ['🍽️', 'Refeição'], pausa: ['😴', 'Pausa'], reserva: ['📲', 'Reserva'],
+  passeio: ['🚶', 'Passeio'], outro: ['📌', 'Outro'],
+};
+
+// O que mais interessa à pequena: ❄️ Frozen, 👑 princesas.
+const FROZEN = new Set(['630e2675-f9fc-4984-ba83-03daf5fc89ed', '9d20895f-b80c-48c1-8e74-0e153b762b37',
+  'fd48752c-80dc-4993-aff2-3d6ea33593e4', 'c122d2e4-7fb7-4360-bb73-f0dc37a38179', 'fac316ef-3349-452c-b69e-775d8cb90d42']);
+const PRINCESAS = new Set(['943860c5-c931-4212-a387-9e5cd139179d', '25556e4e-aa6c-41ff-b196-29967362345e',
+  '14924bd7-ffbf-47ee-a96e-2d5bd3fb5f25', '000d0808-5322-4e37-81b4-1ede6118007e', 'ef579f04-406a-475d-87aa-2461f57c4d48',
+  'c33ca364-5b9b-45f9-813e-8d0f820fdd18', '38bafc85-cb48-488e-aa68-3e2d01ae6a10', '9d20895f-b80c-48c1-8e74-0e153b762b37']);
+// Atrações tranquilas para 3 anos (sem altura mínima conhecida, salvo nota).
+// As alturas confirmam-se sempre à entrada de cada atração.
+const CRIANCA = {
+  'ce87a0fe-c644-475e-abb6-9727e05cebff': '', '7c5b2c2d-1082-4e5c-b155-dc492db16e6e': '',
+  '46406e4a-4a02-4d30-89bc-ef1ed63c1ff9': '', 'ced30c44-9b79-45de-a8c9-6347298756c1': '',
+  'bcc5567f-f00b-4a7d-8ee6-526cc8d3d5de': '', '7ff5d512-aed5-479a-8b3d-9bd1efb4177b': '',
+  '9056906c-0030-4951-be5e-44ac1f273491': '', '594dabd8-ddc1-4835-aafa-f654e10ed2db': '',
+  '8ed1472a-4d2e-47f1-b848-353de0bc3670': 'pode assustar', '252b9b03-f770-4979-b3b2-f4ffecc3894d': '',
+  '83fa9e7f-4a25-4bee-8e61-4fb8c59cd350': '', '38bafc85-cb48-488e-aa68-3e2d01ae6a10': '',
+  '03992704-698d-474b-a721-a5ac3498edb9': '', '0d822af0-bf02-47a7-bc29-672d2fa4f7ab': 'escuro, pequenas descidas',
+  'a970c245-4924-48bd-bced-efc14850b116': '', 'f0525c25-4ea2-49b7-aab5-150b27658fb6': '',
+  '6bb88973-80d0-45cf-bffe-433f1c551362': '', 'a5afa85c-ee58-4f47-8626-fa4057e7d266': '',
+  '0d9296c0-a76c-4578-b0f9-2ff4b4e385b5': '', '0216ad22-bada-4303-9635-d7350a942fbc': '',
+  '351af0dc-cd77-45f5-b6c2-a59e871b5a43': '', '53895b6d-d25d-4e08-a489-0c3d47dd183f': '',
+  '323bec06-fef7-4a60-989d-e3fcf9d3db7e': '', '3a1cd3f7-9c42-4f9b-90fa-dab7ba113862': '81 cm, com adulto',
+  '63dfcdab-86c2-4185-99b1-5a353d81bb52': '', '76e9e917-fe07-49d5-b604-f65d831210fa': '',
+  '2aa73e46-8dcf-4201-b334-db31e6e6ca06': '', '03871aa6-a0b5-41ee-8fd3-b2f4b8dccc79': '',
+  '07782089-5e83-4bee-8a39-735818551844': '', 'd6c61231-8f9b-40fa-943a-fe1454e185e7': '',
+  'd8d9f62a-9fa3-4aae-a568-4225afc35924': '',
+  '630e2675-f9fc-4984-ba83-03daf5fc89ed': '', '25556e4e-aa6c-41ff-b196-29967362345e': '',
+  '8e229723-51c1-4668-b956-5bc45305acd9': '', '337bce77-57bd-49c7-83d7-662f16c162ea': '',
+  '73e1c590-ef8f-496c-bf6c-d7e7fde0c7df': '', 'd944b02c-12ce-4176-ac62-6a936f180b5c': '',
+  '449a20d8-9bfd-4b2b-b437-38a279aa8d88': '', 'a10b25e2-3176-449a-a8a5-4119902887bb': '81 cm',
+  'f710814b-232d-4469-aad7-d98b328a15b7': '',
+};
+
+/* ── UTILITÁRIOS ─────────────────────────────────────────────────────── */
+const $ = (id) => document.getElementById(id);
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function escJs(s) { return esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")); }
+function hm2min(hm) { if (!hm) return NaN; const [h, m] = String(hm).slice(0, 5).split(':').map(Number); return h * 60 + m; }
+const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
+const h0 = (s) => String(s || '').replace(/^0(\d):/, '$1:');
+function agoraEm(tz) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz || TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  const hm = `${p.hour}:${p.minute}`;
+  return { data: `${p.year}-${p.month}-${p.day}`, hm, min: hm2min(hm) };
+}
+function hmLocal(iso, tz) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: tz || TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  } catch (e) { return ''; }
+}
+const SEM = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const dUTC = (d) => new Date(d + 'T12:00:00Z');
+const diaCurto = (d) => `${SEM[dUTC(d).getUTCDay()]} ${dUTC(d).getUTCDate()}`;
+const diaLongo = (d) => { const x = dUTC(d), s = SEMANA[x.getUTCDay()]; return `${s[0].toUpperCase() + s.slice(1)}, ${x.getUTCDate()} de dezembro`; };
+function quandoTxt(iso) {
+  if (!iso) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  const dia = `${p.year}-${p.month}-${p.day}`;
+  return (dia === agoraEm(TZ).data ? 'hoje' : diaCurto(dia).toLowerCase()) + ' · ' + hmLocal(iso);
+}
+function haQuanto(ts) {
+  if (!ts) return '';
+  const m = Math.round((Date.now() - ts) / 60000);
+  return m < 1 ? 'agora mesmo' : m < 60 ? `há ${m} min` : `às ${hmLocal(new Date(ts).toISOString())}`;
+}
+function lsGet(k, def) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; } catch (e) { return def; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+// Um pedido que não responde não pode prender o resto: corta ao fim de 12 s.
+function fetchCom(url, ms) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), ms || 12000);
+  return fetch(url, { signal: c.signal }).finally(() => clearTimeout(t));
+}
+let _toastT = null;
+function toast(msg, erro) {
+  const t = $('toast');
+  t.textContent = msg; t.className = erro ? 'erro' : ''; t.hidden = false;
+  clearTimeout(_toastT); _toastT = setTimeout(() => { t.hidden = true; }, erro ? 5000 : 2800);
+}
+
+/* ── SESSÃO SUPABASE ─────────────────────────────────────────────────────
+   O padrão das outras apps: sessão em localStorage, refresh do token e
+   Accept/Content-Profile a escolher o schema (NUNCA no URL). */
+let _sbSession = null;
+let EU_ADMIN = lsGet('dl_admin', false);
+function sbHeaders(extra) {
+  return Object.assign({
+    'Content-Type': 'application/json', apikey: SB_KEY,
+    Authorization: `Bearer ${_sbSession?.access_token || SB_KEY}`,
+    'Accept-Profile': SB_SCHEMA, 'Content-Profile': SB_SCHEMA,
+  }, extra || {});
+}
+function sbSaveSession(s) { _sbSession = s; lsSet(SESSION_KEY, s); }
+let _refreshing = null;
+async function sbRefresh() {
+  if (!_sbSession || !_sbSession.refresh_token) return false;
+  if (_refreshing) return _refreshing;
+  _refreshing = (async () => {
+    try {
+      const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: _sbSession.refresh_token }),
+      });
+      // Só um 4xx quer dizer "sessão morta"; sem rede ou 5xx é só falta de rede.
+      if (!r.ok) return r.status >= 400 && r.status < 500 ? 'recusado' : false;
+      const d = await r.json();
+      sbSaveSession({ access_token: d.access_token, refresh_token: d.refresh_token || _sbSession.refresh_token,
+        expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: d.user || _sbSession.user });
+      return true;
+    } catch (e) { return false; }
+  })();
+  const ok = await _refreshing; _refreshing = null; return ok;
+}
+const tokenQuaseExpirado = () => !_sbSession?.expires_at || (_sbSession.expires_at - Date.now() / 1000) < 120;
+async function sbFetch(url, opt) {
+  if (_sbSession?.refresh_token && tokenQuaseExpirado()) await sbRefresh();
+  opt = opt || {};
+  opt.headers = Object.assign({}, opt.headers, { Authorization: `Bearer ${_sbSession?.access_token || SB_KEY}` });
+  let r = await fetch(url, opt);
+  if (r.status === 401 && _sbSession?.refresh_token && (await sbRefresh()) === true) {
+    opt.headers.Authorization = `Bearer ${_sbSession.access_token}`;
+    r = await fetch(url, opt);
+  }
+  return r;
+}
+async function sbReq(method, path, body, extra) {
+  const opt = { method, headers: sbHeaders(extra) };
+  if (body !== undefined) opt.body = JSON.stringify(body);
+  const r = await sbFetch(`${SB_URL}/rest/v1/${path}`, opt);
+  if (!r.ok) {
+    let m = 'HTTP ' + r.status;
+    try { const j = await r.json(); m = j.message || j.hint || m; } catch (e) { }
+    if (/schema must be one of|Invalid schema/i.test(m)) m = 'o schema "disney" ainda não está exposto na API do Supabase';
+    throw new Error(m);
+  }
+  const tx = await r.text();
+  return tx ? JSON.parse(tx) : null;
+}
+const sbRpc = (nome, args) => sbReq('POST', `rpc/${nome}`, args || {});
+const euEmail = () => String(_sbSession?.user?.email || '').toLowerCase();
+
+/* ── AUTH ────────────────────────────────────────────────────────────── */
+function mostrar(id) {
+  ['page-login', 'page-nova-pass', 'page-sem-acesso', 'app'].forEach((p) => { $(p).hidden = p !== id; });
+  $('splash').classList.add('sai');
+  setTimeout(() => { $('splash').hidden = true; }, 400);
+}
+function authStatus(id, msg, erro) {
+  const e = $(id); e.hidden = false; e.textContent = msg; e.classList.toggle('erro', !!erro);
+}
+function sbLimparHash() { history.replaceState(null, '', location.pathname + location.search); }
+async function sbTratarHashAuth() {
+  const hs = new URLSearchParams((location.hash || '').substring(1));
+  const qs = new URLSearchParams(location.search || '');
+  const g = (k) => hs.get(k) || qs.get(k);
+  if (g('error') || g('error_code')) {
+    sbLimparHash(); mostrar('page-login');
+    authStatus('login-status', 'Esse link já não serve. Pede outro.', true);
+    return true;
+  }
+  const access_token = g('access_token');
+  if (!access_token) return false;
+  const r = await fetch(`${SB_URL}/auth/v1/user`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${access_token}` } });
+  if (!r.ok) { sbLimparHash(); mostrar('page-login'); authStatus('login-status', 'Esse link já não serve. Pede outro.', true); return true; }
+  sbSaveSession({ access_token, refresh_token: g('refresh_token'),
+    expires_at: parseInt(g('expires_at')) || Math.floor(Date.now() / 1000) + (parseInt(g('expires_in')) || 3600), user: await r.json() });
+  const recovery = g('type') === 'recovery';
+  sbLimparHash();
+  if (recovery) {
+    $('nova-pass-sub').textContent = `Escolhe uma password nova para ${_sbSession.user.email}.`;
+    mostrar('page-nova-pass'); return true;
+  }
+  await sbAposLogin(); return true;
+}
+async function sbLoginEmail() {
+  const email = $('login-email').value.trim(), password = $('login-password').value;
+  authStatus('login-status', 'A entrar…');
+  try {
+    const r = await fetch(`${SB_URL}/auth/v1/token?grant_type=password`, { method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const d = await r.json();
+    if (!r.ok) { authStatus('login-status', /invalid/i.test(d.error_description || d.msg || '') ? 'Email ou password errados.' : (d.error_description || d.msg || 'Erro ao entrar.'), true); return; }
+    sbSaveSession({ access_token: d.access_token, refresh_token: d.refresh_token,
+      expires_at: d.expires_at || Math.floor(Date.now() / 1000) + (d.expires_in || 3600), user: d.user });
+    await sbAposLogin();
+  } catch (e) { authStatus('login-status', 'Sem ligação. Tenta outra vez.', true); }
+}
+async function sbRecuperarPassword() {
+  const email = $('login-email').value.trim();
+  if (!email) { authStatus('login-status', 'Escreve primeiro o teu email.', true); return; }
+  authStatus('login-status', 'A enviar…');
+  try {
+    const r = await fetch(`${SB_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(location.origin + location.pathname)}`, {
+      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    authStatus('login-status', r.ok ? 'Enviámos um email com o link para mudar a password.' : 'Não foi possível enviar o email.', !r.ok);
+  } catch (e) { authStatus('login-status', 'Sem ligação.', true); }
+}
+async function sbGuardarNovaPass() {
+  const password = $('nova-pass').value;
+  try {
+    const r = await sbFetch(`${SB_URL}/auth/v1/user`, { method: 'PUT', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }) });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); authStatus('nova-pass-status', d.msg || 'Não foi possível guardar.', true); return; }
+    toast('Password guardada ✓');
+    await sbAposLogin();
+  } catch (e) { authStatus('nova-pass-status', 'Sem ligação.', true); }
+}
+function sbSair() {
+  localStorage.removeItem(SESSION_KEY);
+  ['dl_plano', 'dl_avisos', 'dl_acesso', 'dl_admin'].forEach((k) => localStorage.removeItem(k));
+  location.reload();
+}
+
+// O acesso confirma-se lendo a própria linha de allowed_users (a RLS só a
+// devolve a quem a tem) — quem decide é a BD, não a UI. Sem rede, vale a
+// última confirmação guardada neste telemóvel.
+async function sbAposLogin() {
+  let ok = null;
+  try {
+    ok = !!(await sbRpc('is_allowed'));
+    EU_ADMIN = !!(await sbRpc('is_admin').catch(() => false));
+    lsSet('dl_admin', EU_ADMIN);
+  } catch (e) {
+    if (/schema/i.test(e.message)) { mostrar('app'); toast('Falta expor o schema "disney" no Supabase (Settings › API).', 1); ok = true; }
+    else ok = lsGet('dl_acesso', null) === euEmail() ? true : null;
+  }
+  if (ok === false) {
+    $('sem-acesso-email').textContent = `Sessão iniciada como ${euEmail()}.`;
+    mostrar('page-sem-acesso'); return;
+  }
+  if (ok) lsSet('dl_acesso', euEmail());
+  mostrar('app');
+  arrancarApp();
+}
+
+/* ── DADOS (plano, avisos) ───────────────────────────────────────────── */
+let PLANO = lsGet('dl_plano', []);
+let AVISOS = lsGet('dl_avisos', []);
+let ULTIMA = lsGet('dl_ultima', null);
+// Para ordenar, a hora de Lisboa conta como Paris −1h (é o mesmo instante).
+const minParis = (it) => (it.hora ? hm2min(it.hora) + (it.fuso === 'Europe/Lisbon' ? 60 : 0) : 9999);
+function ordenarPlano() {
+  PLANO.sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0) || (minParis(a) - minParis(b)) || (a.ordem - b.ordem) || (a.id - b.id));
+}
+async function carregarPlano() {
+  try {
+    PLANO = await sbReq('GET', 'plano?select=*&order=dia,hora.nullslast,ordem,id');
+    ordenarPlano(); lsSet('dl_plano', PLANO); semRede(false);
+    return true;
+  } catch (e) {
+    if (e instanceof TypeError) semRede(true); else toast('Erro a ler o plano: ' + e.message, 1);
+    return false;
+  }
+}
+async function carregarAvisos() {
+  try {
+    const [a, u] = await Promise.all([
+      sbReq('GET', 'avisos?select=id,criado_em,tipo,titulo,corpo,resultado&order=criado_em.desc&limit=60'),
+      sbReq('GET', 'estado?select=valor&chave=eq.ultima').catch(() => []),
+    ]);
+    AVISOS = a || []; ULTIMA = u && u[0] ? u[0].valor : null;
+    lsSet('dl_avisos', AVISOS); lsSet('dl_ultima', ULTIMA);
+  } catch (e) { }
+  pintarBadge();
+}
+function semRede(sim) { $('offline').hidden = !sim; }
+
+/* ── AO VIVO (api.themeparks.wiki) ───────────────────────────────────────
+   A fonte não oficial que lê a app da Disney (CORS aberto). O browser lê
+   diretamente — a vigia no Supabase lê o mesmo para os avisos. Só tem as
+   sessões de HOJE; os horários dos parques vêm para várias semanas. */
+let LIVE = lsGet('dl_live', { at: 0, dlp: [], daw: [] });
+let SCHED = lsGet('dl_sched', { at: 0, dlp: {}, daw: {} });
+let ENT = new Map();
+function indexarLive() {
+  ENT = new Map();
+  for (const cod of ['dlp', 'daw']) for (const e of LIVE[cod] || []) ENT.set(e.id, Object.assign({}, e, { parque: cod }));
+}
+indexarLive();
+async function carregarLive(forcar) {
+  if (!forcar && Date.now() - LIVE.at < 90000) return false;
+  try {
+    const [a, b] = await Promise.all(['dlp', 'daw'].map((c) =>
+      fetchCom(`${TP_API}/entity/${PARQUES[c].id}/live`).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })));
+    LIVE = { at: Date.now(), dlp: a.liveData || [], daw: b.liveData || [] };
+    lsSet('dl_live', LIVE); indexarLive();
+    return true;
+  } catch (e) { return false; }
+}
+async function carregarHorarios(forcar) {
+  if (!forcar && Date.now() - SCHED.at < 30 * 60000 && Object.keys(SCHED.dlp || {}).length) return false;
+  try {
+    const out = { at: Date.now(), dlp: {}, daw: {} };
+    await Promise.all(['dlp', 'daw'].map(async (c) => {
+      const r = await fetchCom(`${TP_API}/entity/${PARQUES[c].id}/schedule`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const s = await r.json();
+      for (const e of s.schedule || []) {
+        if (e.date < '2026-12-07' || e.date > '2026-12-14') continue;
+        const d = out[c][e.date] = out[c][e.date] || {};
+        if (e.type === 'OPERATING') { d.abre = hhmm(e.openingTime.slice(11)); d.fecha = hhmm(e.closingTime.slice(11)); }
+        if (e.type === 'EXTRA_HOURS') { d.emAbre = hhmm(e.openingTime.slice(11)); d.emFecha = hhmm(e.closingTime.slice(11)); }
+      }
+    }));
+    SCHED = out; lsSet('dl_sched', SCHED);
+    return true;
+  } catch (e) { return false; }
+}
+function sessoesHoje(e) {
+  const hoje = agoraEm(TZ).data;
+  if (!e || !e.showtimes) return [];
+  return [...new Set(e.showtimes.filter((s) => (s.startTime || '').slice(0, 10) === hoje).map((s) => s.startTime.slice(11, 16)))].sort();
+}
+function parqueAgora(cod) {
+  const a = agoraEm(TZ), h = SCHED[cod] && SCHED[cod][a.data];
+  if (!h || !h.abre) return { txt: 'sem horário', aberto: false };
+  const ini = hm2min(h.emAbre || h.abre), fim = hm2min(h.fecha);
+  if (a.min < ini) return { txt: `abre às ${h0(h.emAbre || h.abre)}`, aberto: false };
+  if (a.min >= fim) return { txt: 'fechado', aberto: false };
+  return { txt: `aberto até às ${h0(h.fecha)}`, aberto: true };
+}
+function horarioTxt(cod, dia) {
+  const h = SCHED[cod] && SCHED[cod][dia];
+  return h && h.abre ? `${h0(h.abre)}–${h0(h.fecha)}` : '—';
+}
+function emTxt(dia) {
+  const h = ['dlp', 'daw'].map((c) => SCHED[c] && SCHED[c][dia]).find((x) => x && x.emAbre);
+  return h ? h0(h.emAbre) : null;
+}
+
+/* ── METEOROLOGIA (api.open-meteo.com) ───────────────────────────────── */
+let METEO = lsGet('dl_meteo', null);
+async function carregarMeteo(forcar) {
+  if (!forcar && METEO && Date.now() - METEO.at < 30 * 60000) return false;
+  try {
+    let r;
+    try { r = await fetchCom(METEO_URL); } catch (e) { r = await fetchCom(METEO_URL); } // a rede do parque falha muito: uma segunda tentativa
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    METEO = { at: Date.now(), hourly: d.hourly, daily: d.daily };
+    lsSet('dl_meteo', METEO);
+    return true;
+  } catch (e) { return false; }
+}
+function meteoHora(dia, h) {
+  if (!METEO) return null;
+  const i = METEO.hourly.time.indexOf(`${dia}T${String(h).padStart(2, '0')}:00`);
+  if (i < 0) return null;
+  return { p: METEO.hourly.precipitation_probability[i] ?? 0, mm: METEO.hourly.precipitation[i] ?? 0,
+    t: METEO.hourly.temperature_2m[i], c: METEO.hourly.weather_code[i] };
+}
+function meteoDia(dia) {
+  if (!METEO) return null;
+  const i = METEO.daily.time.indexOf(dia);
+  if (i < 0) return null;
+  const d = METEO.daily;
+  return { min: Math.round(d.temperature_2m_min[i]), max: Math.round(d.temperature_2m_max[i]),
+    p: d.precipitation_probability_max[i], mm: d.precipitation_sum[i], c: d.weather_code[i], sol: (d.sunset[i] || '').slice(11, 16) };
+}
+function emojiTempo(c, h) {
+  const noite = h != null && (h < 8 || h >= 17);
+  if (c === 0) return noite ? '🌙' : '☀️';
+  if (c <= 2) return noite ? '🌙' : '🌤️';
+  if (c === 3) return '☁️';
+  if (c === 45 || c === 48) return '🌫️';
+  if ((c >= 51 && c <= 57) || (c >= 80 && c <= 82)) return '🌦️';
+  if (c >= 61 && c <= 67) return '🌧️';
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return '🌨️';
+  if (c >= 95) return '⛈️';
+  return '☁️';
+}
+function blocosChuva(dia) {
+  const horas = [];
+  for (let h = 8; h <= 22; h++) { const m = meteoHora(dia, h); if (m && m.p >= 50 && m.mm >= 0.1) horas.push(h); }
+  const b = [];
+  for (const h of horas) { const u = b[b.length - 1]; if (u && h === u[1]) u[1] = h + 1; else b.push([h, h + 1]); }
+  return b.map(([a, z]) => `${a}h–${z}h`).join(', ');
+}
+
+/* ── NAVEGAÇÃO ───────────────────────────────────────────────────────── */
+let TAB = 'dia';
+let DIA = null;          // o dia aberto no ecrã do plano
+let VIVO_P = 'daw';      // o parque aberto no Ao vivo
+let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
+function tab(t, semScroll) {
+  TAB = t;
+  document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('on', s.id === 's-' + t));
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === t));
+  if (t === 'avisos') { lsSet('dl_avisos_vistos', AVISOS[0]?.id || 0); pintarBadge(); }
+  renderAtual();
+  if (!semScroll) window.scrollTo(0, 0);
+  const h = t === 'dia' && DIA ? '#dia-' + DIA : '#' + t;
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+function renderAtual() {
+  if (TAB === 'dia') renderDia();
+  else if (TAB === 'vivo') renderVivo();
+  else if (TAB === 'avisos') renderAvisos();
+  else renderMais();
+}
+function irParaHash(h) {
+  h = h || location.hash;
+  const m = /^#dia-(\d{4}-\d{2}-\d{2})/.exec(h);
+  if (m && DIAS.includes(m[1])) { DIA = m[1]; tab('dia'); return; }
+  const t = (h || '').replace('#', '');
+  if (['dia', 'vivo', 'avisos', 'mais'].includes(t)) tab(t);
+}
+function pintarBadge() {
+  const vistos = lsGet('dl_avisos_vistos', 0);
+  const n = AVISOS.filter((a) => a.id > vistos).length;
+  const b = $('nav-badge');
+  b.hidden = !n || TAB === 'avisos';
+  b.textContent = n > 9 ? '9+' : n;
+}
+function escolherDia(d) { DIA = d; renderDia(); history.replaceState(null, '', '#dia-' + d); }
+
+/* ── ECRÃ DO PLANO ───────────────────────────────────────────────────── */
+function diaPorDefeito() {
+  const h = agoraEm(TZ).data;
+  if (DIAS.includes(h)) return h;
+  return h < DIAS[0] ? DIAS[0] : DIAS[DIAS.length - 1];
+}
+function renderDia() {
+  if (!DIA) DIA = diaPorDefeito();
+  const agora = agoraEm(TZ);
+  const hoje = agora.data;
+  const faltam = Math.round((dUTC(DIAS[0]) - dUTC(hoje)) / 86400000);
+  let html = '';
+
+  html += '<div class="chips dias">' + DIAS.map((d) =>
+    `<button type="button" class="chip${d === DIA ? ' on' : ''}${d === hoje ? ' hoje' : ''}" onclick="escolherDia('${d}')">${diaCurto(d)}</button>`).join('') + '</div>';
+
+  if (faltam > 0) {
+    html += `<div class="card contagem"><b>${faltam === 1 ? 'É amanhã! ✨' : `Faltam ${faltam} dias ✨`}</b>`
+      + '<span>Voo TP432 às 8:15 de quinta, dia 10</span></div>';
+  }
+
+  // Parques + tempo
+  const md = meteoDia(DIA);
+  const em = emTxt(DIA);
+  html += `<div class="card resumo-dia"><h2>${esc(diaLongo(DIA))}</h2><div class="parques">`;
+  for (const c of ['dlp', 'daw']) {
+    const st = DIA === hoje ? parqueAgora(c) : null;
+    html += `<div class="pq"><span class="pq-ic">${PARQUES[c].ic}</span><span class="pq-tx"><b>${PARQUES[c].curto}</b>`
+      + `<small>${horarioTxt(c, DIA)}${st ? ` · <i class="${st.aberto ? 'ok' : ''}">${esc(st.txt)}</i>` : ''}</small></span></div>`;
+  }
+  html += '</div>';
+  if (em) html += `<div class="em">✨ Extra Magic Time (hóspedes Disney) a partir das ${em}</div>`;
+  if (md) {
+    const ch = blocosChuva(DIA);
+    html += `<div class="tempo-dia">${emojiTempo(md.c)} <b>${md.min}–${md.max} °C</b> · `
+      + (ch ? `<span class="chuva">🌧️ chuva ${ch}</span>` : 'sem chuva prevista') + ` · 🌇 ${md.sol}</div>`;
+    let fita = '';
+    for (let h = 8; h <= 22; h++) {
+      const m = meteoHora(DIA, h);
+      if (!m) continue;
+      const agoraCls = DIA === hoje && Math.floor(agora.min / 60) === h ? ' agora' : '';
+      fita += `<div class="fh${m.p >= 50 && m.mm >= 0.1 ? ' molhada' : ''}${agoraCls}"><small>${h}h</small><span>${emojiTempo(m.c, h)}</span>`
+        + `<b>${Math.round(m.t)}°</b><i>${m.p}%</i></div>`;
+    }
+    if (fita) html += `<div class="fita">${fita}</div>`;
+  } else {
+    html += '<div class="tempo-dia mu">Previsão ainda a carregar…</div>';
+  }
+  html += '</div>';
+
+  // Linha do tempo
+  const itens = PLANO.filter((i) => i.dia === DIA);
+  html += '<div class="linha">';
+  let pusAgora = DIA !== hoje;
+  for (const it of itens) {
+    if (!pusAgora && minParis(it) > agora.min) { html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`; pusAgora = true; }
+    html += cartaoItem(it, DIA === hoje);
+  }
+  if (!pusAgora && itens.length) html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`;
+  if (!itens.length) html += '<div class="vazio">Nada planeado para este dia.</div>';
+  html += `<button type="button" class="btn-add" onclick="abrirItem(null,'${DIA}')">＋ Adicionar a ${esc(diaCurto(DIA))}</button></div>`;
+  html += `<p class="rodape">${LIVE.at ? `Ao vivo ${haQuanto(LIVE.at)}` : ''}${METEO ? ` · Meteo ${haQuanto(METEO.at)}` : ''}</p>`;
+  $('s-dia').innerHTML = html;
+}
+
+function cartaoItem(it, eHoje) {
+  const [ic] = TIPOS[it.tipo] || TIPOS.outro;
+  const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
+  const pills = [];
+  if (e && e.entityType === 'ATTRACTION') {
+    if (e.status === 'REFURBISHMENT') pills.push('<span class="pill mau">🚧 em obras</span>');
+    else if (eHoje) {
+      const w = e.queue?.STANDBY?.waitTime;
+      if (e.status === 'OPERATING') pills.push(`<span class="pill bom">🟢 ${w != null ? w + ' min' : 'a funcionar'}</span>`);
+      else if (e.status === 'DOWN') pills.push('<span class="pill aviso">🟠 parada</span>');
+      else if (e.status === 'CLOSED') pills.push('<span class="pill">⚪ fechada</span>');
+    }
+  } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva') {
+    const s = sessoesHoje(e);
+    if (s.length) {
+      const bate = !it.hora || s.includes(hhmm(it.hora));
+      const ag = agoraEm(TZ).min;
+      pills.push(`<span class="pill ${bate ? 'show' : 'aviso'}">🎭 ${bate ? 'hoje' : 'sessões'}: ${s.map((t) =>
+        `<i class="${hm2min(t) < ag ? 'passou' : ''}">${h0(t)}</i>`).join(' · ')}</span>`);
+    } else if (e.status === 'CLOSED') pills.push('<span class="pill">sem sessões hoje (ainda?)</span>');
+  }
+  if (it.hora && it.fuso !== 'Europe/Lisbon' && it.parque !== 'aeroporto') {
+    const m = meteoHora(it.dia, Math.floor(hm2min(it.hora) / 60));
+    if (m && m.p >= 50 && m.mm >= 0.1) pills.push(`<span class="pill chuva">🌧️ ${m.p}%</span>`);
+  }
+  if (it.lembrar_min != null) pills.push(`<span class="pill lem">🔔 ${it.lembrar_min ? it.lembrar_min + ' min antes' : 'na hora'}</span>`);
+  if (it.fuso === 'Europe/Lisbon') pills.push('<span class="pill">🇵🇹 hora de Lisboa</span>');
+  const f0 = it.entidade_id ? favDe(it.entidade_id) : '';
+  const fav = f0 && !it.titulo.includes(f0) ? f0 : '';   // não repetir o que o título já tem
+  return `<div class="item t-${esc(it.tipo)}${it.feito ? ' feito' : ''}">
+    <div class="it-hora">${it.hora ? h0(hhmm(it.hora)) : '—'}</div>
+    <div class="it-dot">${ic}</div>
+    <div class="it-corpo" onclick="abrirItem(${it.id})">
+      <b>${esc(it.titulo)}${fav ? ' <span class="fav">' + fav + '</span>' : ''}</b>
+      ${it.parque && LOCAIS[it.parque] ? `<small class="local">${esc(LOCAIS[it.parque])}</small>` : ''}
+      ${it.nota ? `<p>${esc(it.nota)}</p>` : ''}
+      ${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
+    </div>
+    <button type="button" class="it-check" aria-label="Feito" onclick="marcarFeito(${it.id})">${it.feito ? '✓' : ''}</button>
+  </div>`;
+}
+
+async function marcarFeito(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return;
+  it.feito = !it.feito; renderDia();
+  try { await sbReq('PATCH', `plano?id=eq.${id}`, { feito: it.feito }, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO); }
+  catch (e) { it.feito = !it.feito; renderDia(); toast('Não gravou: ' + e.message, 1); }
+}
+
+/* ── ECRÃ AO VIVO ────────────────────────────────────────────────────── */
+const ESTADO_ORD = { OPERATING: 0, DOWN: 1, CLOSED: 2, REFURBISHMENT: 3 };
+const favDe = (id) => (FROZEN.has(id) ? '❄️' : PRINCESAS.has(id) ? '👑' : '');
+function renderVivo() {
+  const cod = VIVO_P, p = PARQUES[cod];
+  const hoje = agoraEm(TZ).data;
+  const st = parqueAgora(cod);
+  const noPlano = new Set(PLANO.filter((i) => i.dia === hoje && i.entidade_id).map((i) => i.entidade_id));
+  const lista = (LIVE[cod] || []).map((e) => ENT.get(e.id)).filter(Boolean);
+  let html = `<div class="seg">${['daw', 'dlp'].map((c) =>
+    `<button type="button" class="${c === cod ? 'on' : ''}" onclick="VIVO_P='${c}';renderVivo()">${PARQUES[c].ic} ${PARQUES[c].curto}</button>`).join('')}</div>`;
+  html += `<div class="card pq-agora"><b>${esc(p.nome)}</b><span>Hoje ${horarioTxt(cod, hoje)} · <i class="${st.aberto ? 'ok' : ''}">${esc(st.txt)}</i></span>`
+    + `<small>${LIVE.at ? 'Atualizado ' + haQuanto(LIVE.at) : 'Sem dados ainda'}${DIAS.includes(hoje) ? '' : ' · são os dados de hoje, não dos dias da viagem'}</small></div>`;
+  html += `<div class="chips">${[['ela', '👧 Para ela'], ['todas', 'Todas'], ['shows', '🎭 Espetáculos']].map(([f, t]) =>
+    `<button type="button" class="chip${VIVO_F === f ? ' on' : ''}" onclick="VIVO_F='${f}';renderVivo()">${t}</button>`).join('')}</div>`;
+
+  if (VIVO_F === 'shows') {
+    const ag = agoraEm(TZ).min;
+    const shows = lista.filter((e) => e.entityType === 'SHOW' && !/^Reserved/i.test(e.name))
+      .map((e) => ({ e, s: sessoesHoje(e) }))
+      .sort((a, b) => (!!favDe(b.e.id) - !!favDe(a.e.id)) || ((a.s.length ? 0 : 1) - (b.s.length ? 0 : 1)) || a.e.name.localeCompare(b.e.name));
+    html += '<div class="lista">' + shows.map(({ e, s }) => {
+      const prox = s.find((t) => hm2min(t) >= ag);
+      return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}`
+        + `${noPlano.has(e.id) ? ' <span class="tag">no plano</span>' : ''}</b>`
+        + `<small>${s.length ? s.map((t) => `<i class="${hm2min(t) < ag ? 'passou' : t === prox ? 'prox' : ''}">${h0(t)}</i>`).join(' · ')
+          : (e.status === 'CLOSED' ? 'sem sessões hoje' : 'sem horário publicado')}</small></div></div>`;
+    }).join('') + '</div>';
+  } else {
+    let at = lista.filter((e) => e.entityType === 'ATTRACTION');
+    if (VIVO_F === 'ela') at = at.filter((e) => e.id in CRIANCA || favDe(e.id));
+    at.sort((a, b) => ((ESTADO_ORD[a.status] ?? 9) - (ESTADO_ORD[b.status] ?? 9))
+      || ((a.queue?.STANDBY?.waitTime ?? 999) - (b.queue?.STANDBY?.waitTime ?? 999)) || a.name.localeCompare(b.name));
+    html += '<div class="lista">' + at.map((e) => {
+      const w = e.queue?.STANDBY?.waitTime;
+      const pa = e.queue?.PAID_RETURN_TIME;
+      const nota = CRIANCA[e.id];
+      const est = e.status === 'OPERATING'
+        ? `<span class="espera ${w >= 45 ? 'longa' : w >= 20 ? 'media' : ''}">${w != null ? w : '–'}<small>min</small></span>`
+        : `<span class="estado e-${esc(e.status)}">${{ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'obras' }[e.status] || esc(e.status || '?')}</span>`;
+      const sub = [nota ? esc(nota) : '', pa && pa.price ? `Premier Access ${esc(pa.price.formatted || '')}` : ''].filter(Boolean).join(' · ');
+      return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}`
+        + `${noPlano.has(e.id) ? ' <span class="tag">no plano</span>' : ''}</b>${sub ? `<small>${sub}</small>` : ''}</div>${est}</div>`;
+    }).join('') + '</div>';
+    if (VIVO_F === 'ela') html += '<p class="rodape">👧 Atrações calmas para 3 anos · as alturas mínimas confirmam-se sempre à entrada.</p>';
+  }
+  if (!lista.length) html += '<div class="vazio">Sem dados ao vivo. Tenta atualizar (↻).</div>';
+  $('s-vivo').innerHTML = html;
+}
+
+function abrirEntidade(id) {
+  const e = ENT.get(id);
+  if (!e) return;
+  const s = sessoesHoje(e);
+  const w = e.queue?.STANDBY?.waitTime;
+  const itens = PLANO.filter((i) => i.entidade_id === id);
+  const hoje = agoraEm(TZ).data;
+  const diaSug = DIAS.includes(hoje) ? hoje : (DIA || DIAS[0]);
+  abrirFolha(`<h3>${esc(e.name)} ${favDe(id)}</h3>
+    <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
+    ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b></p>` : ''}
+    ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
+    ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
+    ${itens.length ? `<p class="mu">No plano: ${itens.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
+    <div class="campo"><label>Adicionar ao plano</label>
+      <div class="linha2"><select id="ent-dia">${DIAS.map((d) => `<option value="${d}"${d === diaSug ? ' selected' : ''}>${diaCurto(d)}</option>`).join('')}</select>
+      <input id="ent-hora" type="time" value="${s.find((t) => hm2min(t) >= agoraEm(TZ).min) || ''}"></div></div>
+    <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button>
+    <button type="button" class="btn-pri" onclick="adicionarEntidade('${id}')">＋ Adicionar</button></div>`);
+}
+async function adicionarEntidade(id) {
+  const e = ENT.get(id);
+  const novo = { dia: $('ent-dia').value, hora: $('ent-hora').value || null, fuso: TZ, titulo: e.name,
+    tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque, entidade_id: id };
+  try {
+    const r = await sbReq('POST', 'plano', novo, { Prefer: 'return=representation' });
+    PLANO.push(r[0]); ordenarPlano(); lsSet('dl_plano', PLANO);
+    fecharFolha(); toast(`Adicionado a ${diaCurto(novo.dia)} ✓`); renderAtual();
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+
+/* ── ECRÃ AVISOS ─────────────────────────────────────────────────────── */
+function renderAvisos() {
+  let html = '<div class="card"><div id="cfg-push" class="push-card"></div></div>';
+  const erros = ULTIMA && ULTIMA.erros && ULTIMA.erros.length;
+  html += `<div class="card vigia"><b>👀 A vigia</b><span>${ULTIMA && ULTIMA.quando
+    ? `Última verificação: ${esc(quandoTxt(ULTIMA.quando))}${erros ? ` · ⚠️ ${esc(ULTIMA.erros.join('; '))}` : ' ✓'}`
+    : 'Começa a vigiar a 9 de dezembro, de 5 em 5 minutos.'}</span>
+    <small>Avisa se mudar o horário de um parque, se uma atração do plano parar, se um espetáculo mudar de hora ou for cancelado, se vier chuva, e lembra o que tem 🔔. Todas as manhãs às 7h manda o resumo do dia.</small></div>`;
+  if (!AVISOS.length) html += '<div class="vazio">Ainda não há avisos.</div>';
+  else html += '<div class="lista avisos">' + AVISOS.map((a) => `<div class="av av-${esc(a.tipo)}">
+      <div><b>${esc(a.titulo)}</b><p>${esc(a.corpo)}</p><small>${esc(quandoTxt(a.criado_em))}${a.resultado ? ' · ' + esc(a.resultado) : ''}</small></div>
+    </div>`).join('') + '</div>';
+  $('s-avisos').innerHTML = html;
+  pushPintar();
+}
+
+/* ── ECRÃ MAIS ───────────────────────────────────────────────────────── */
+let ACESSOS = null;
+function renderMais() {
+  let html = `<div class="card info"><h3>A viagem</h3>
+    <div class="info-l"><span>✈️</span><div><b>Ida · TP432 · quinta, 10</b><small>Lisboa 8:15 → Paris Orly 11:45 (hora de Paris) · check-in fecha às 7:15</small></div></div>
+    <div class="info-l"><span>✈️</span><div><b>Volta · TP437 · domingo, 13</b><small>Paris Orly 17:40 → Lisboa 19:15 (hora de Lisboa) · check-in fecha às 16:55</small></div></div>
+    <div class="info-l"><span>🏨</span><div><b>Disney Hotel Cheyenne</b><small>Quartos a partir das 15h · check-out até às 11h (guardam as malas) · 15–20 min a pé ou autocarro gratuito</small></div></div>
+    <div class="info-l"><span>✨</span><div><b>Extra Magic Time</b><small>Hóspedes dos hotéis Disney entram às 8:00; os parques abrem às 9:00</small></div></div>
+    <div class="info-l"><span>📲</span><div><b>App oficial Disneyland Paris</b><small>Para as filas virtuais (Princess Pavilion; Rencontre Royale com a Anna e a Elsa) e o Premier Access</small></div></div>
+  </div>`;
+  html += `<div class="card"><h3>Notificações</h3><div id="cfg-push" class="push-card"></div>
+    <div class="botoes"><button type="button" class="btn-sec" onclick="pushTeste()">Enviar teste</button>
+    <button type="button" class="btn-sec" onclick="verificarAgora()">Verificar agora</button></div></div>`;
+  if (EU_ADMIN) {
+    html += `<div class="card"><h3>Quem tem acesso</h3><div id="acessos">${ACESSOS ? ACESSOS.map((a) =>
+      `<div class="acesso"><span>${esc(a.nome || '')} <small>${esc(a.email)}</small></span>${a.email !== euEmail()
+        ? `<button type="button" class="btn-x" aria-label="Tirar acesso" onclick="acessoRetirar('${escJs(a.email)}')">✕</button>` : ''}</div>`).join('')
+      : '<small class="mu">A carregar…</small>'}</div>
+      <form class="linha2" onsubmit="event.preventDefault();acessoAdicionar()">
+        <input id="acesso-email" type="email" placeholder="Email" required>
+        <button type="submit" class="btn-pri">Dar acesso</button></form></div>`;
+    if (!ACESSOS) carregarAcessos();
+  }
+  html += `<div class="card"><h3>Conta</h3><p class="mu">${esc(euEmail())}</p>
+    <button type="button" class="btn-sec" onclick="sbSair()">Sair</button></div>
+    <p class="rodape">Ao vivo: api.themeparks.wiki (não oficial) · Meteorologia: Open-Meteo · versão ${APP_BUILD}</p>`;
+  $('s-mais').innerHTML = html;
+  pushPintar();
+}
+async function carregarAcessos() {
+  try { ACESSOS = await sbReq('GET', 'allowed_users?select=email,nome&order=criado_em'); } catch (e) { ACESSOS = []; }
+  if (TAB === 'mais') renderMais();
+}
+async function acessoAdicionar() {
+  const email = $('acesso-email').value.trim();
+  try { await sbRpc('acesso_adicionar', { p_email: email }); toast('Acesso dado ✓'); ACESSOS = null; renderMais(); }
+  catch (e) { toast(e.message, 1); }
+}
+async function acessoRetirar(email) {
+  if (!confirm(`Tirar o acesso a ${email}?`)) return;
+  try { await sbRpc('acesso_retirar', { p_email: email }); ACESSOS = null; renderMais(); }
+  catch (e) { toast(e.message, 1); }
+}
+
+/* ── FOLHA DO ITEM ───────────────────────────────────────────────────── */
+function abrirFolha(html) {
+  $('folha-in').innerHTML = html;
+  $('folha').hidden = false;
+  requestAnimationFrame(() => $('folha').classList.add('on'));
+}
+function fecharFolha() {
+  $('folha').classList.remove('on');
+  setTimeout(() => { $('folha').hidden = true; }, 220);
+}
+function opcoesEntidade(cod, sel) {
+  const l = (LIVE[cod] || []).filter((e) => e.entityType !== 'RESTAURANT' && !/^Reserved/i.test(e.name))
+    .sort((a, b) => a.entityType.localeCompare(b.entityType) || a.name.localeCompare(b.name));
+  let html = '<option value="">— nenhuma —</option>';
+  let grupo = '';
+  for (const e of l) {
+    if (e.entityType !== grupo) {
+      if (grupo) html += '</optgroup>';
+      grupo = e.entityType;
+      html += `<optgroup label="${grupo === 'SHOW' ? 'Espetáculos e personagens' : 'Atrações'}">`;
+    }
+    html += `<option value="${e.id}"${e.id === sel ? ' selected' : ''}>${esc(e.name)}</option>`;
+  }
+  if (grupo) html += '</optgroup>';
+  if (sel && !l.some((e) => e.id === sel)) html += `<option value="${esc(sel)}" selected>(ligação atual)</option>`;
+  return html;
+}
+function mudouOnde(v) {
+  $('f-ent').innerHTML = opcoesEntidade(v, '');
+  $('f-ent-c').hidden = !['dlp', 'daw'].includes(v);
+}
+function mudouEntidade(sel) {
+  if (!$('f-titulo').value && sel.value) $('f-titulo').value = sel.options[sel.selectedIndex].text;
+}
+function abrirItem(id, dia) {
+  const it = id ? PLANO.find((x) => x.id === id)
+    : { dia: dia || DIA || DIAS[0], hora: '', fuso: TZ, titulo: '', tipo: 'atracao', parque: '', entidade_id: '', nota: '', lembrar_min: null };
+  if (!it) return;
+  const lem = [[null, 'Sem lembrete'], [0, 'Na hora'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'],
+    [20, '20 min antes'], [30, '30 min antes'], [45, '45 min antes'], [60, '1 hora antes']];
+  const pq = it.parque === 'dlp' || it.parque === 'daw' ? it.parque : '';
+  abrirFolha(`<h3>${id ? 'Editar' : 'Novo item'}</h3>
+    <div class="campo"><label>O quê</label><input id="f-titulo" value="${esc(it.titulo)}" placeholder="Ex.: Frozen Ever After"></div>
+    <div class="linha2">
+      <div class="campo"><label>Dia</label><select id="f-dia">${DIAS.map((d) => `<option value="${d}"${d === it.dia ? ' selected' : ''}>${diaCurto(d)}</option>`).join('')}</select></div>
+      <div class="campo"><label>Hora</label><input id="f-hora" type="time" value="${esc(hhmm(it.hora))}"></div>
+    </div>
+    <label class="check"><input id="f-lisboa" type="checkbox"${it.fuso === 'Europe/Lisbon' ? ' checked' : ''}> Hora de Lisboa (antes de chegar a Paris)</label>
+    <div class="linha2">
+      <div class="campo"><label>Tipo</label><select id="f-tipo">${Object.entries(TIPOS).map(([k, [ic, n]]) => `<option value="${k}"${k === it.tipo ? ' selected' : ''}>${ic} ${n}</option>`).join('')}</select></div>
+      <div class="campo"><label>Onde</label><select id="f-parque" onchange="mudouOnde(this.value)">
+        <option value="">—</option>${Object.entries(LOCAIS).map(([k, n]) => `<option value="${k}"${k === it.parque ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    </div>
+    <div class="campo" id="f-ent-c"${pq ? '' : ' hidden'}><label>Ligar a uma atração ou espetáculo (dá o estado ao vivo e os avisos)</label>
+      <select id="f-ent" onchange="mudouEntidade(this)">${opcoesEntidade(pq || 'dlp', it.entidade_id)}</select></div>
+    <div class="campo"><label>Lembrete (notificação)</label><select id="f-lem">${lem.map(([v, n]) =>
+      `<option value="${v ?? ''}"${(it.lembrar_min ?? null) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="campo"><label>Nota</label><textarea id="f-nota" rows="3">${esc(it.nota || '')}</textarea></div>
+    <div class="botoes">${id ? `<button type="button" class="btn-apagar" onclick="apagarItem(${id})">Apagar</button>` : ''}
+      <button type="button" class="btn-sec" onclick="fecharFolha()">Cancelar</button>
+      <button type="button" class="btn-pri" onclick="guardarItem(${id || 'null'})">Guardar</button></div>
+    ${id && it.atualizado_por ? `<p class="mu pequeno">Última alteração: ${esc(it.atualizado_por)} · ${esc(quandoTxt(it.atualizado_em))}</p>` : ''}`);
+}
+async function guardarItem(id) {
+  const titulo = $('f-titulo').value.trim();
+  if (!titulo) { toast('Falta o "O quê".', 1); return; }
+  const parque = $('f-parque').value || null;
+  const lem = $('f-lem').value;
+  const d = {
+    titulo, dia: $('f-dia').value, hora: $('f-hora').value || null,
+    fuso: $('f-lisboa').checked ? 'Europe/Lisbon' : 'Europe/Paris',
+    tipo: $('f-tipo').value, parque,
+    entidade_id: (parque === 'dlp' || parque === 'daw') ? ($('f-ent').value || null) : null,
+    lembrar_min: lem === '' ? null : Number(lem), nota: $('f-nota').value.trim() || null,
+  };
+  try {
+    if (id) {
+      const r = await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=representation' });
+      const i = PLANO.findIndex((x) => x.id === id);
+      if (i >= 0 && r && r[0]) PLANO[i] = r[0];
+    } else {
+      const r = await sbReq('POST', 'plano', d, { Prefer: 'return=representation' });
+      PLANO.push(r[0]);
+    }
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    DIA = d.dia; fecharFolha(); renderAtual(); toast('Guardado ✓');
+  } catch (e) { toast('Não gravou: ' + e.message, 1); }
+}
+async function apagarItem(id) {
+  if (!confirm('Apagar este item do plano?')) return;
+  try {
+    await sbReq('DELETE', `plano?id=eq.${id}`, undefined, { Prefer: 'return=minimal' });
+    PLANO = PLANO.filter((x) => x.id !== id); lsSet('dl_plano', PLANO);
+    fecharFolha(); renderAtual();
+  } catch (e) { toast('Não apagou: ' + e.message, 1); }
+}
+
+/* ── NOTIFICAÇÕES PUSH ───────────────────────────────────────────────────
+   Por aparelho: o browser pede autorização, subscreve com a chave pública
+   da Edge Function `disney-vigia` e a subscrição fica na BD
+   (`push_registar`). Quem envia é a vigia, por isso nada depende de a app
+   estar aberta. No iPhone só funciona com a app no ecrã principal. */
+const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function pushIOSsemInstalar() {
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
+  const inst = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+  return ios && !inst;
+}
+async function pushSubAtual() {
+  try { const reg = await navigator.serviceWorker.ready; return await reg.pushManager.getSubscription(); } catch (e) { return null; }
+}
+function b64UrlBytes(s) {
+  const b = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+// Há um cartão das notificações no Avisos e outro no Mais: pinta o que está à vista.
+const pushBox = () => document.querySelector('.sec.on #cfg-push');
+async function pushPintar() {
+  const box = pushBox();
+  if (!box) return;
+  const linha = (estado, ctl, extra) => `<div class="push-l"><span class="push-ic">🔔</span><span class="push-tx"><b>Notificações</b><small>${estado}</small></span>${ctl}</div>${extra || ''}`;
+  const sw = (on, acao, dis) => `<button type="button" class="sw${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="Notificações"${dis ? ' disabled' : ''}${acao ? ` onclick="${acao}"` : ''}><i></i></button>`;
+  if (!pushSuportado() || pushIOSsemInstalar()) {
+    box.innerHTML = linha('Indisponíveis aqui', sw(false, '', true), `<p class="push-o">${pushIOSsemInstalar()
+      ? 'No iPhone, as notificações só funcionam com a app no ecrã principal: <b>Partilhar › Adicionar ao ecrã principal</b>, e abre-a daí.'
+      : 'Este browser não recebe notificações.'}</p>`);
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    box.innerHTML = linha('Bloqueadas', sw(false, '', true), '<p class="push-o">Estão bloqueadas — liga-as nas definições do telemóvel.</p>');
+    return;
+  }
+  const sub = await pushSubAtual();
+  let est = null;
+  if (sub) { try { est = await sbRpc('push_estado', { p_endpoint: sub.endpoint }); } catch (e) { } }
+  const b2 = pushBox();
+  if (!b2) return;
+  if (sub && est && est.registado) b2.innerHTML = linha('Ligadas neste telemóvel ✓', sw(true, 'pushDesligar()'));
+  else b2.innerHTML = linha('Desligadas neste telemóvel', sw(false, 'pushLigar()'),
+    '<p class="push-o">Liga para receberes os avisos (horários, chuva, atrações paradas) e os lembretes — mesmo com a app fechada.</p>');
+}
+async function pushLigar() {
+  if (!pushSuportado()) return;
+  try {
+    // O pedido de autorização é a PRIMEIRA coisa depois do toque: o Safari recusa-o fora do gesto.
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Sem autorização para notificações', 1); pushPintar(); return; }
+    const r = await sbFetch(FN_VIGIA, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ acao: 'chave' }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.chave) throw new Error(r.status === 404 ? 'a função disney-vigia ainda não está publicada' : (d.error || 'HTTP ' + r.status));
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64UrlBytes(d.chave) });
+    const j = sub.toJSON();
+    await sbRpc('push_registar', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    toast('🔔 Notificações ligadas');
+  } catch (e) { toast('Não foi possível ligar: ' + e.message, 1); }
+  pushPintar();
+}
+async function pushDesligar() {
+  const sub = await pushSubAtual();
+  if (sub) {
+    try { await sbRpc('push_retirar', { p_endpoint: sub.endpoint }); } catch (e) { }
+    try { await sub.unsubscribe(); } catch (e) { }
+  }
+  toast('Notificações desligadas'); pushPintar();
+}
+async function chamarVigia(acao) {
+  const r = await sbFetch(FN_VIGIA, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ acao }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 404 ? 'a função disney-vigia ainda não está publicada' : (d.error || 'HTTP ' + r.status));
+  return d;
+}
+async function pushTeste() {
+  try { const d = await chamarVigia('teste'); toast(d.resultado ? '🔔 ' + d.resultado : 'Enviado'); await carregarAvisos(); }
+  catch (e) { toast('O teste falhou: ' + e.message, 1); }
+}
+async function verificarAgora() {
+  toast('A verificar…');
+  try {
+    const d = await chamarVigia('vigiar');
+    const err = d.erros && d.erros.length;
+    toast(err ? '⚠️ ' + d.erros.join('; ') : (d.avisos ? `${d.avisos} aviso(s) novo(s)` : 'Tudo igual ✓'), err);
+    await carregarAvisos(); renderAtual();
+  } catch (e) { toast('Falhou: ' + e.message, 1); }
+}
+
+/* ── ARRANQUE ────────────────────────────────────────────────────────── */
+let _arrancou = false;
+// Cada fonte redesenha quando chega: a meteorologia lenta não pode deixar o
+// plano por mostrar. Nunca por baixo de quem está a escrever na folha.
+const redesenhar = () => { if ($('folha').hidden) renderAtual(); };
+function carregarTudo(forcar) {
+  return Promise.all([carregarPlano(), carregarAvisos(), carregarLive(forcar), carregarHorarios(forcar), carregarMeteo(forcar)]
+    .map((p) => p.then(redesenhar, () => { })));
+}
+async function atualizarTudo(forcar) {
+  const btn = $('btn-atualizar');
+  btn.classList.add('roda');
+  await carregarTudo(forcar);
+  btn.classList.remove('roda');
+}
+function arrancarApp() {
+  if (_arrancou) return;
+  _arrancou = true;
+  ordenarPlano();
+  if (!/^#(dia|vivo|avisos|mais)/.test(location.hash)) DIA = diaPorDefeito();
+  irParaHash();
+  renderAtual();
+  atualizarTudo(false);
+  // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
+  // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
+  setInterval(() => {
+    if (document.visibilityState === 'visible') carregarTudo(false);
+  }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarTudo(false); });
+  window.addEventListener('online', () => atualizarTudo(false));
+  window.addEventListener('hashchange', () => irParaHash());
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (ev) => {
+      if (ev.data && ev.data.tipo === 'push-abrir') {
+        try { irParaHash(new URL(ev.data.url).hash); } catch (e) { }
+        carregarAvisos().then(() => { if ($('folha').hidden) renderAtual(); });
+      }
+    });
+  }
+}
+
+// O CDN do GitHub Pages pode servir o index.html novo com o app.js velho
+// durante uns segundos depois de um deploy: recarrega UMA vez.
+(function verificarBuild() {
+  const b = Number(document.body.dataset.build || 0);
+  if (b && b !== APP_BUILD && sessionStorage.getItem('dl_build') !== String(b)) {
+    sessionStorage.setItem('dl_build', String(b)); location.reload();
+  }
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+
+(async function init() {
+  _sbSession = lsGet(SESSION_KEY, null);
+  try { if (await sbTratarHashAuth()) return; } catch (e) { }
+  if (_sbSession && _sbSession.access_token) {
+    // Sem rede não se apaga a sessão: abre com a cópia deste telemóvel.
+    if (tokenQuaseExpirado()) {
+      const ok = await sbRefresh();
+      if (ok === 'recusado') { localStorage.removeItem(SESSION_KEY); _sbSession = null; mostrar('page-login'); return; }
+    }
+    await sbAposLogin();
+  } else {
+    mostrar('page-login');
+  }
+})();

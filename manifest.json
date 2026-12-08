@@ -1,0 +1,17 @@
+{
+  "name": "Disneyland · o nosso plano",
+  "short_name": "Disneyland",
+  "description": "O plano da viagem à Disneyland Paris (10–13 dez 2026), com horários ao vivo, meteorologia e avisos.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1d2b5c",
+  "theme_color": "#1d2b5c",
+  "lang": "pt",
+  "icons": [
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icone-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

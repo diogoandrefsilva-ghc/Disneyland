@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1d2b5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Disneyland">
+<title>Disneyland</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="apple-touch-icon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-build="1">
+
+<!-- Arranque -->
+<div id="splash"><div class="sp-in"><img src="icone-claro.png" alt=""><b>Disneyland</b><small>10 – 13 dez 2026</small></div></div>
+
+<!-- Login (a mesma conta das outras apps) -->
+<div id="page-login" class="auth" hidden>
+  <div class="auth-box">
+    <img class="auth-logo" src="icone-claro.png" alt="">
+    <h1>Disneyland</h1>
+    <p class="auth-sub">O nosso plano · 10 – 13 dezembro</p>
+    <form onsubmit="event.preventDefault();sbLoginEmail()">
+      <input id="login-email" type="email" autocomplete="username" placeholder="Email" required>
+      <input id="login-password" type="password" autocomplete="current-password" placeholder="Password" required>
+      <button type="submit" class="btn-pri">Entrar</button>
+    </form>
+    <button type="button" class="btn-link" onclick="sbRecuperarPassword()">Esqueci-me da password</button>
+    <p id="login-status" class="auth-status" hidden></p>
+    <p class="auth-nota">É o mesmo login da Garrafeira e do SplitBill.</p>
+  </div>
+</div>
+
+<!-- Nova password (link de recuperação) -->
+<div id="page-nova-pass" class="auth" hidden>
+  <div class="auth-box">
+    <h1>Nova password</h1>
+    <p class="auth-sub" id="nova-pass-sub"></p>
+    <form onsubmit="event.preventDefault();sbGuardarNovaPass()">
+      <input id="nova-pass" type="password" autocomplete="new-password" placeholder="Nova password (mín. 6)" minlength="6" required>
+      <button type="submit" class="btn-pri">Guardar</button>
+    </form>
+    <p id="nova-pass-status" class="auth-status" hidden></p>
+  </div>
+</div>
+
+<!-- Sem acesso -->
+<div id="page-sem-acesso" class="auth" hidden>
+  <div class="auth-box">
+    <h1>Ainda sem acesso</h1>
+    <p class="auth-sub" id="sem-acesso-email"></p>
+    <p class="auth-nota">Pede ao Diogo para te adicionar em Mais › Quem tem acesso, e volta a entrar.</p>
+    <button type="button" class="btn-pri" onclick="location.reload()">Tentar outra vez</button>
+    <button type="button" class="btn-link" onclick="sbSair()">Sair</button>
+  </div>
+</div>
+
+<!-- A app -->
+<div id="app" hidden>
+  <header id="topo">
+    <div class="topo-tx">
+      <h1 id="topo-titulo">Disneyland</h1>
+      <small id="topo-sub">10 – 13 dez · Hotel Cheyenne</small>
+    </div>
+    <button type="button" id="btn-atualizar" class="topo-btn" onclick="atualizarTudo(true)" aria-label="Atualizar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
+    </button>
+  </header>
+  <div id="offline" hidden>Sem rede — a mostrar a última cópia guardada</div>
+
+  <main>
+    <section id="s-dia" class="sec on"></section>
+    <section id="s-vivo" class="sec"></section>
+    <section id="s-avisos" class="sec"></section>
+    <section id="s-mais" class="sec"></section>
+  </main>
+
+  <nav id="nav">
+    <button type="button" data-s="dia" class="on" onclick="tab('dia')"><span>🗓️</span>Plano</button>
+    <button type="button" data-s="vivo" onclick="tab('vivo')"><span>🎢</span>Ao vivo</button>
+    <button type="button" data-s="avisos" onclick="tab('avisos')"><span>🔔</span>Avisos<i id="nav-badge" hidden></i></button>
+    <button type="button" data-s="mais" onclick="tab('mais')"><span>✨</span>Mais</button>
+  </nav>
+</div>
+
+<!-- Folha (editar item, detalhe de atração) -->
+<div id="folha" class="folha" hidden onclick="if(event.target===this)fecharFolha()">
+  <div class="folha-in" id="folha-in"></div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
