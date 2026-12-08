@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 6;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 7;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -975,7 +975,8 @@ function renderAvisos() {
     <small>Avisa se mudar o horário de um parque, se uma atração do plano parar, se um espetáculo mudar de hora ou for cancelado, se vier chuva, e lembra o que tem 🔔. Todas as manhãs às 7h manda o resumo do dia.</small></div>`;
   if (!AVISOS.length) html += '<div class="vazio">Ainda não há avisos.</div>';
   else html += '<div class="lista avisos">' + AVISOS.map((a) => `<div class="av av-${esc(a.tipo)}">
-      <div><b>${esc(a.titulo)}</b><p>${esc(a.corpo)}</p><small>${esc(quandoTxt(a.criado_em))}${a.resultado ? ' · ' + esc(a.resultado) : ''}</small></div>
+      <div><b>${esc(a.titulo)}</b><p>${esc(a.corpo)}</p><small>${esc(quandoTxt(a.criado_em))}${a.resultado ? ' · ' + esc(a.resultado) : ''}</small>
+      ${iaDoAviso(a) ? `<button type="button" class="av-ia" onclick="iaDeAviso(${Number(a.id)})">✨ Rever o plano com a IA</button>` : ''}</div>
     </div>`).join('') + '</div>';
   $('s-avisos').innerHTML = html;
   pushPintar();
@@ -1206,14 +1207,19 @@ const segMotor = () => `<div class="seg ia-motor">${Object.entries(IA_MOTORES).m
   `<button type="button" data-m="${k}" class="${IA_MOTOR === k ? 'on' : ''}" onclick="iaMotor('${k}')">${n}</button>`).join('')}</div>`;
 const custoTxt = (c) => (c == null ? '' : c < 0.01 ? `${(c * 100).toFixed(2).replace('.', ',')} cêntimos` : `${c.toFixed(3).replace('.', ',')} €`);
 
-function abrirIA() {
+function abrirIA(sug) {
+  if (sug) {
+    IA.dia = sug.dia; IA.txt = sug.txt; IA.atalho = sug.atalho; IA.res = null; IA.estado = {};
+  }
+  IA.doAviso = !!sug;
   // O dia é o que está aberto no Plano; as propostas por decidir de outro dia
   // ficam até se decidirem (ou se escolher outro dia aqui).
   const alvo = TAB === 'dia' && DIA ? DIA : (IA.dia || diaPorDefeito());
   const pendentes = IA.res && (IA.res.propostas || []).some((_, i) => !IA.estado[i]);
   if (IA.dia !== alvo && !pendentes && !IA.a_pedir) { IA.dia = alvo; IA.res = null; IA.estado = {}; }
   abrirFolha(`<div class="ia-cab"><h3>✨ Rever o plano</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharFolha()">✕</button></div>
-    <p class="mu pequeno">Diz o que se passa ou o que querem fazer. A IA propõe mudanças ao plano do dia; só muda o que aceitares.</p>
+    <p class="mu pequeno">${IA.doAviso ? 'Preenchido a partir do aviso: muda o que quiseres. A IA só corre (e só gasta) quando carregares em <b>Pedir propostas</b>.'
+      : 'Diz o que se passa ou o que querem fazer. A IA propõe mudanças ao plano do dia; só muda o que aceitares.'}</p>
     <div class="chips dias ia-dias">${DIAS.map((d) => `<button type="button" class="chip${d === IA.dia ? ' on' : ''}${d === agoraEm(TZ).data ? ' hoje' : ''}" onclick="iaDia('${d}')">${diaCurto(d)}</button>`).join('')}</div>
     <div class="chips ia-atalhos">${Object.entries(IA_ATALHOS).map(([k, [ic, n]]) =>
       `<button type="button" class="chip${IA.atalho === k ? ' on' : ''}" data-a="${k}" onclick="iaAtalho('${k}')">${ic} ${n}</button>`).join('')}</div>
@@ -1226,6 +1232,29 @@ function iaDia(d) {
   if (d === IA.dia) return;
   IA.dia = d; IA.res = null; IA.estado = {};
   abrirIA();
+}
+// Um aviso da vigia que pede para rever o plano (atração parada ou em obras,
+// espetáculo mudado, chuva, horário) traz a SUGESTÃO: um botão que abre a
+// folha já preenchida. Nunca chama a IA sozinho: só com "Pedir propostas".
+const dataEmParis = (iso) => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return ''; } };
+function iaDoAviso(a) {
+  if (!a || !['atracao', 'espetaculo', 'chuva', 'horario'].includes(a.tipo)) return null;
+  // O dia: o do aviso; o horário e as obras dizem o dia da semana no texto.
+  let dia = dataEmParis(a.criado_em);
+  if (a.tipo === 'horario' || a.titulo.startsWith('🚧')) {
+    const t = String(a.corpo || '').toLowerCase();
+    dia = DIAS.find((d) => t.includes(SEMANA[dUTC(d).getUTCDay()])) || dia;
+  }
+  if (!DIAS.includes(dia) || dia < agoraEm(TZ).data) return null;
+  const tit = a.titulo.replace(/^[^\p{L}\d]+/u, '').trim();
+  const corpo = String(a.corpo || '').replace(/\s*Aviso quando voltar\.?/, '').replace(/\s+/g, ' ').trim();
+  const fim = a.titulo.startsWith('✅') ? 'Ainda dá para a encaixar hoje?' : 'Como ajustamos o plano?';
+  return { dia, txt: `Aviso: ${tit}. ${corpo} ${fim}`.slice(0, 1500), atalho: a.tipo === 'chuva' ? 'chuva' : 'livre' };
+}
+function iaDeAviso(id) {
+  if (IA.a_pedir) { toast('A IA ainda está a responder ao pedido anterior.'); return; }
+  const s = iaDoAviso(AVISOS.find((a) => a.id === id));
+  if (s) abrirIA(s);
 }
 function iaAtalho(k, soMarcar) {
   IA.atalho = k;

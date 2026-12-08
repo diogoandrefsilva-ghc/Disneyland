@@ -91,6 +91,11 @@ Botão ✨ IA no topo → folha "Rever o plano": escreve-se ou dita-se o que se
 passa ("vou agora ao…", "estamos atrasados", uma ideia) e a função propõe
 AJUSTES ao plano desse dia (mover, tirar, trocar, acrescentar). Nada muda
 sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
+- Nos Avisos, os que pedem revisão (atração parada/em obras/voltou,
+  espetáculo mudado, chuva, horário; só do dia de hoje em diante) trazem o
+  botão "✨ Rever o plano com a IA" (`iaDoAviso`): abre a folha já preenchida
+  com o aviso e o dia certo. É só sugestão: nada de IA automática, a chamada
+  (e o custo) só acontece em "Pedir propostas".
 - A função monta o contexto com dados frescos: o plano do dia (BD), o ao vivo
   e os horários (api.themeparks.wiki) e a chuva (open-meteo). A app manda o
   texto, o dia, a posição (só se for hoje e o GPS já estiver autorizado), os

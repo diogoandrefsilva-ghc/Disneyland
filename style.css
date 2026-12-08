@@ -280,6 +280,11 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .av b { display: block; font-size: 15px; }
 .av p { margin: 3px 0 4px; white-space: pre-line; font-size: 14px; color: #3e4a66; }
 .av small { color: var(--mu); font-size: 12px; }
+.av-ia {
+  display: block; margin-top: 9px; border: 1px solid #ddd0f5; background: #f6f1fd; color: #4b2f8f;
+  border-radius: 999px; padding: 7px 13px; font-weight: 700; font-size: 13px;
+}
+.av-ia:active { background: #ebe1fb; }
 .av-atracao, .av-espetaculo, .av-horario { border-left: 4px solid var(--laranja); }
 .av-chuva { border-left: 4px solid var(--azul); }
 .av-resumo { border-left: 4px solid var(--ouro); }
