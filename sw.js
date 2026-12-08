@@ -2,7 +2,7 @@
 //
 // REGRA: se mexeres em app.js, style.css ou index.html, SOBE o CACHE_NAME e,
 // no mesmo commit, o APP_BUILD do app.js e o data-build do <body>.
-const CACHE_NAME = 'disneyland-v1';
+const CACHE_NAME = 'disneyland-v2';
 const ESSENCIAL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json',
   'apple-touch-icon.png', 'icone-claro.png', 'icone-badge.png'];
 

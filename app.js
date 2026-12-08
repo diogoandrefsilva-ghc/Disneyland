@@ -7,7 +7,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 1;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 2;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -675,6 +675,7 @@ function renderMais() {
     <div class="info-l"><span>✈️</span><div><b>Ida · TP432 · quinta, 10</b><small>Lisboa 8:15 → Paris Orly 11:45 (hora de Paris) · check-in fecha às 7:15</small></div></div>
     <div class="info-l"><span>✈️</span><div><b>Volta · TP437 · domingo, 13</b><small>Paris Orly 17:40 → Lisboa 19:15 (hora de Lisboa) · check-in fecha às 16:55</small></div></div>
     <div class="info-l"><span>🏨</span><div><b>Disney Hotel Cheyenne</b><small>Quartos a partir das 15h · check-out até às 11h (guardam as malas) · 15–20 min a pé ou autocarro gratuito</small></div></div>
+    <div class="info-l"><span>🍽️</span><div><b>Meia pensão · 3 refeições marcadas</b><small>Qui 19:00 Agrabah Café · Sex 19:00 Captain Jack's (os dois em Adventureland, Disneyland Park) · Sáb 12:30 Bistrot Chez Rémy (Adventure World) · pequeno-almoço no hotel de sexta a domingo</small></div></div>
     <div class="info-l"><span>✨</span><div><b>Extra Magic Time</b><small>Hóspedes dos hotéis Disney entram às 8:00; os parques abrem às 9:00</small></div></div>
     <div class="info-l"><span>📲</span><div><b>App oficial Disneyland Paris</b><small>Para as filas virtuais (Princess Pavilion; Rencontre Royale com a Anna e a Elsa) e o Premier Access</small></div></div>
   </div>`;

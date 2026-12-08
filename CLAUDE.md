@@ -3,7 +3,10 @@
 O plano da viagem à Disneyland Paris (**10–13 de dezembro de 2026**, quinta
 a domingo; Hotel Cheyenne; com a filha de 3 anos e meio, fã de Frozen e
 princesas) numa app, em vez de PDF ou notas. É para duas pessoas: o Diogo e
-a Margarida. **Sem build, sem npm.** Site estático (GitHub Pages, a partir de
+a Margarida. Vão com **meia pensão** e três refeições marcadas (qui 19:00
+Agrabah Café e sex 19:00 Captain Jack's, no Disneyland Park; sáb 12:30
+Bistrot Chez Rémy, no Adventure World): o plano desenha-se à volta delas —
+ver o cabeçalho de `db/plano-inicial.sql`. **Sem build, sem npm.** Site estático (GitHub Pages, a partir de
 `main`), PWA. Dados e login em **Supabase**: o **mesmo projeto** das outras
 apps (`gjweqwfbnkgnibhajldc`), no schema próprio `disney`.
 
