@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 7;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 8;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -19,9 +19,11 @@ const FN_IA = SB_URL + '/functions/v1/disney-ia';
 const TP_API = 'https://api.themeparks.wiki/v1';
 const TZ = 'Europe/Paris';
 
+// ent: a entrada do parque (o ponto do parque na api.themeparks.wiki), de onde
+// se contam os minutos a pé no Ao vivo quando não se sabe onde estão.
 const PARQUES = {
-  dlp: { id: 'dae968d5-630d-4719-8b06-3d107e944401', nome: 'Disneyland Park', curto: 'Disneyland', ic: '🏰' },
-  daw: { id: 'ca888437-ebb4-4d50-aed2-d227f7096968', nome: 'Disney Adventure World', curto: 'Adventure World', ic: '❄️' },
+  dlp: { id: 'dae968d5-630d-4719-8b06-3d107e944401', nome: 'Disneyland Park', curto: 'Disneyland', ic: '🏰', ent: [48.870205, 2.779913] },
+  daw: { id: 'ca888437-ebb4-4d50-aed2-d227f7096968', nome: 'Disney Adventure World', curto: 'Adventure World', ic: '❄️', ent: [48.868391, 2.780802] },
 };
 const LOCAIS = { dlp: 'Disneyland Park', daw: 'Adventure World', hotel: 'Hotel Cheyenne', aeroporto: 'Aeroporto' };
 const DIAS = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'];
@@ -381,6 +383,50 @@ async function carregarHorarios(forcar) {
     return true;
   } catch (e) { return false; }
 }
+// Os horários de cada atração e espetáculo, dia a dia: o /schedule de cada
+// entidade traz as sessões e as horas de abertura das próximas semanas (o
+// /live só tem as de hoje). Para os itens do plano e as atrações dos dois
+// parques; guarda só os dias da viagem e o de hoje. Renova-se de 6 em 6 h
+// (a puxar o ecrã, de hora a hora); um id novo no plano busca-se logo.
+let HORAS = lsGet('dl_horas', { at: 0, m: {} });   // id → { dia: { s: ['13:15', …], a: '09:00', f: '20:00' } }
+let _horas = null;
+async function carregarHoras(forcar) {
+  if (_horas) return _horas;
+  const ids = [...new Set([
+    ...PLANO.filter((i) => i.entidade_id && i.tipo !== 'reserva').map((i) => i.entidade_id),
+    ...['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).filter((e) => e.entityType === 'ATTRACTION').map((e) => e.id)),
+  ])];
+  const velho = Date.now() - HORAS.at > (forcar ? 60 : 360) * 60000;
+  const buscar = ids.filter((id) => velho || !HORAS.m[id]);
+  if (!buscar.length) return false;
+  _horas = (async () => {
+    const dias = new Set([...DIAS, agoraEm(TZ).data]);
+    const m = {};
+    for (const id of ids) if (HORAS.m[id]) m[id] = HORAS.m[id];   // se a nova falhar, fica a que havia
+    let ok = 0;
+    for (let i = 0; i < buscar.length; i += 6) {
+      await Promise.all(buscar.slice(i, i + 6).map(async (id) => {
+        try {
+          const r = await fetchCom(`${TP_API}/entity/${id}/schedule`);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const h = {};
+          for (const x of (await r.json()).schedule || []) {
+            if (!dias.has(x.date) || !x.openingTime) continue;
+            const o = h[x.date] || (h[x.date] = { s: [] });
+            const a = x.openingTime.slice(11, 16), f = (x.closingTime || '').slice(11, 16);
+            if (x.type === 'OPERATING') { if (!o.a || a < o.a) o.a = a; if (f && (!o.f || f > o.f)) o.f = f; }
+            else if (!o.s.includes(a)) o.s.push(a);      // "Performance Time": uma sessão
+          }
+          for (const o of Object.values(h)) o.s.sort();
+          m[id] = h; ok++;
+        } catch (e) { }
+      }));
+    }
+    if (ok) { HORAS = { at: velho ? Date.now() : HORAS.at, m }; lsSet('dl_horas', HORAS); }
+    return ok > 0;
+  })();
+  try { return await _horas; } finally { _horas = null; }
+}
 function sessoesHoje(e) {
   const hoje = agoraEm(TZ).data;
   if (!e || !e.showtimes) return [];
@@ -457,6 +503,7 @@ let TAB = 'dia';
 let DIA = null;          // o dia aberto no ecrã do plano
 let VIVO_P = 'daw';      // o parque aberto no Ao vivo
 let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
+let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou a próxima sessão) | perto
 function tab(t, semScroll) {
   TAB = t;
   if (t !== 'dia') pararGeo();
@@ -576,15 +623,41 @@ function pillsVivo(it, eHoje) {
       else if (e.status === 'CLOSED') pills.push('<span class="pill">⚪ fechada</span>');
     }
   } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva') {
-    const s = sessoesHoje(e);
-    if (s.length) {
-      const bate = !it.hora || s.includes(hhmm(it.hora));
-      const ag = agoraEm(TZ).min;
-      pills.push(`<span class="pill ${bate ? 'show' : 'aviso'}">🎭 ${bate ? 'hoje' : 'sessões'}: ${s.map((t) =>
-        `<i class="${hm2min(t) < ag ? 'passou' : ''}">${h0(t)}</i>`).join(' · ')}</span>`);
-    } else if (e.status === 'CLOSED') pills.push('<span class="pill">sem sessões hoje (ainda?)</span>');
+    // As sessões vão na linha dos horários (horariosItem); aqui só o "não há".
+    if (!sessoesHoje(e).length && e.status === 'CLOSED' && !HORAS.m[e.id]?.[it.dia]?.s?.length) pills.push('<span class="pill">sem sessões hoje (ainda?)</span>');
   }
   return pills;
+}
+// Os outros horários de um item, a pequenino: as sessões do espetáculo nesse
+// dia (a do plano em negrito; hoje, as que já passaram riscadas) ou as horas
+// da atração. Avisa quando a hora do plano não bate com elas.
+function horariosItem(it, eHoje) {
+  if (!it.entidade_id || it.tipo === 'reserva') return '';
+  const h = HORAS.m[it.entidade_id]?.[it.dia];
+  const e = eHoje ? ENT.get(it.entidade_id) : null;
+  let s = h?.s || [];
+  if (e) { const v = sessoesHoje(e); if (v.length) s = v; }   // hoje manda o ao vivo (se já tem as sessões)
+  const plan = hhmm(it.hora);
+  if (s.length) {
+    const ag = eHoje ? agoraEm(TZ).min : -1;
+    const bate = !plan || s.includes(plan);
+    let v = s, ini = 0;
+    if (s.length > 8) {          // encontros de meia em meia hora: as mais perto da hora do plano
+      const k = plan ? s.findIndex((t) => t >= plan) : 0;
+      ini = Math.max(0, Math.min(s.length - 8, (k < 0 ? s.length : k) - 3));
+      v = s.slice(ini, ini + 8);
+    }
+    const lista = (ini > 0 ? '… ' : '') + v.map((t) => `<i class="${t === plan ? 'esta' : ''}${hm2min(t) < ag ? ' passou' : ''}">${h0(t)}</i>`).join(' · ')
+      + (ini + v.length < s.length ? ' …' : '');
+    return `<div class="horas${bate ? '' : ' fora'}">${bate ? '🎭' : `⚠️ Às ${h0(plan)} não há sessão:`} ${lista}</div>`;
+  }
+  if (h && h.a && h.f) {
+    const m = hm2min(plan), hor = `${h0(h.a)}–${h0(h.f)}`;
+    if (m < hm2min(h.a)) return `<div class="horas fora">⚠️ Só abre às ${h0(h.a)} · ${hor}</div>`;
+    if (m >= hm2min(h.f)) return `<div class="horas fora">⚠️ Já fechou · ${hor}</div>`;
+    return `<div class="horas">🕘 ${hor}</div>`;
+  }
+  return '';
 }
 function cartaoItem(it, eHoje) {
   const [ic] = TIPOS[it.tipo] || TIPOS.outro;
@@ -603,6 +676,7 @@ function cartaoItem(it, eHoje) {
     <div class="it-corpo" onclick="abrirItem(${it.id})">
       <b>${esc(it.titulo)}${fav ? ' <span class="fav">' + fav + '</span>' : ''}</b>
       ${it.parque && LOCAIS[it.parque] ? `<small class="local">${esc(LOCAIS[it.parque])}</small>` : ''}
+      ${horariosItem(it, eHoje)}
       ${it.nota ? `<p>${esc(it.nota)}</p>` : ''}
       ${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
     </div>
@@ -887,12 +961,52 @@ function pararGeo() {
 /* ── ECRÃ AO VIVO ────────────────────────────────────────────────────── */
 const ESTADO_ORD = { OPERATING: 0, DOWN: 1, CLOSED: 2, REFURBISHMENT: 3 };
 const favDe = (id) => (FROZEN.has(id) ? '❄️' : PRINCESAS.has(id) ? '👑' : '');
+// Os minutos a pé contam-se de onde estão (GPS, se já deixaram e estão no
+// resort) ou, senão, da entrada do parque aberto. Como no mapa: 1,3 × a
+// linha reta, a ~4 km/h (o passo de quem vai com uma criança).
+const VGEO = { pos: null, at: 0, ocupado: false, perm: null };
+async function vivoPermissao() {
+  try {
+    const st = await navigator.permissions.query({ name: 'geolocation' });
+    VGEO.perm = st.state;
+    st.onchange = () => { VGEO.perm = st.state; };
+  } catch (e) { VGEO.perm = 'prompt'; }
+}
+const vivoRedesenhar = () => { if (TAB === 'vivo' && $('folha').hidden) renderVivo(); };
+function vivoLocalizar(manual) {
+  if (!navigator.geolocation) { if (manual) toast('Este telemóvel não dá a localização.', 1); return; }
+  if (VGEO.ocupado) return;
+  VGEO.ocupado = true;
+  navigator.geolocation.getCurrentPosition((p) => {
+    VGEO.ocupado = false; VGEO.perm = 'granted';
+    VGEO.pos = [p.coords.latitude, p.coords.longitude]; VGEO.at = Date.now();
+    vivoRedesenhar();
+  }, (err) => {
+    VGEO.ocupado = false;
+    if (err.code === 1) VGEO.perm = 'denied';
+    if (manual) toast(err.code === 1 ? 'Sem autorização para a localização (Definições › Safari › Localização).' : 'Não consegui a localização.', 1);
+    vivoRedesenhar();
+  }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
+}
+function refVivo(cod) {
+  const g = VGEO.pos;
+  if (g && metros(g, PARQUES[cod].ent) <= 2500) return { p: g, gps: true, txt: 'onde estás' };
+  return { p: PARQUES[cod].ent, gps: false, longe: !!g, txt: `a entrada do ${PARQUES[cod].nome}` };
+}
+const posEnt = (id) => (SITIOS[id] ? [SITIOS[id][0], SITIOS[id][1]] : LOCS.m[id] || null);
+function aPeTxt(m) {          // m: metros em linha reta
+  const c = m * 1.3;
+  return `🚶 ${minutosAPe(m)} min · ${c < 1000 ? Math.max(10, Math.round(c / 10) * 10) + ' m' : (c / 1000).toFixed(1).replace('.', ',') + ' km'}`;
+}
+function vivoOrdem(o) { VIVO_ORD = o; lsSet('dl_vivo_ord', o); renderVivo(); }
+
 function renderVivo() {
   const cod = VIVO_P, p = PARQUES[cod];
-  const hoje = agoraEm(TZ).data;
+  const agora = agoraEm(TZ), hoje = agora.data, ag = agora.min;
   const st = parqueAgora(cod);
   const noPlano = new Set(PLANO.filter((i) => i.dia === hoje && i.entidade_id).map((i) => i.entidade_id));
   const lista = (LIVE[cod] || []).map((e) => ENT.get(e.id)).filter(Boolean);
+  const tag = (id) => (noPlano.has(id) ? ' <span class="tag">no plano</span>' : '');
   let html = `<div class="seg">${['daw', 'dlp'].map((c) =>
     `<button type="button" class="${c === cod ? 'on' : ''}" onclick="VIVO_P='${c}';renderVivo()">${PARQUES[c].ic} ${PARQUES[c].curto}</button>`).join('')}</div>`;
   html += `<div class="card pq-agora"><b>${esc(p.nome)}</b><span>Hoje ${horarioTxt(cod, hoje)} · <i class="${st.aberto ? 'ok' : ''}">${esc(st.txt)}</i></span>`
@@ -900,38 +1014,71 @@ function renderVivo() {
   html += `<div class="chips">${[['ela', '👧 Para ela'], ['todas', 'Todas'], ['shows', '🎭 Espetáculos']].map(([f, t]) =>
     `<button type="button" class="chip${VIVO_F === f ? ' on' : ''}" onclick="VIVO_F='${f}';renderVivo()">${t}</button>`).join('')}</div>`;
 
-  if (VIVO_F === 'shows') {
-    const ag = agoraEm(TZ).min;
-    const shows = lista.filter((e) => e.entityType === 'SHOW' && !/^Reserved/i.test(e.name))
-      .map((e) => ({ e, s: sessoesHoje(e) }))
-      .sort((a, b) => (!!favDe(b.e.id) - !!favDe(a.e.id)) || ((a.s.length ? 0 : 1) - (b.s.length ? 0 : 1)) || a.e.name.localeCompare(b.e.name));
-    html += '<div class="lista">' + shows.map(({ e, s }) => {
-      const prox = s.find((t) => hm2min(t) >= ag);
-      return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}`
-        + `${noPlano.has(e.id) ? ' <span class="tag">no plano</span>' : ''}</b>`
-        + `<small>${s.length ? s.map((t) => `<i class="${hm2min(t) < ag ? 'passou' : t === prox ? 'prox' : ''}">${h0(t)}</i>`).join(' · ')
-          : (e.status === 'CLOSED' ? 'sem sessões hoje' : 'sem horário publicado')}</small></div></div>`;
+  // De onde se contam as distâncias, e a ordem.
+  const ref = refVivo(cod);
+  const shows = VIVO_F === 'shows';
+  html += `<div class="vivo-ref"><span>🚶 A pé desde <b>${esc(ref.txt)}</b>${ref.longe ? ' <small>(estás longe do parque)</small>' : ''}${ref.gps ? ''
+    : VGEO.perm === 'denied' ? ' <small>(sem acesso à localização)</small>'
+    : ` · <button type="button" class="lnk" onclick="vivoLocalizar(true)">📍 Usar onde estou</button>`}</span>
+    <div class="seg mini">${[['espera', shows ? '⏱ Próximos' : '⏱ Espera'], ['perto', '🚶 Perto']].map(([o, t]) =>
+      `<button type="button" class="${VIVO_ORD === o ? 'on' : ''}" onclick="vivoOrdem('${o}')">${t}</button>`).join('')}</div></div>`;
+  const dist = (id) => { const q = posEnt(id); return q ? metros(ref.p, q) : null; };
+  const porDist = (a, b) => (a.d ?? 1e9) - (b.d ?? 1e9);
+
+  if (shows) {
+    // Espetáculos e encontros: as próximas sessões (as que já passaram saem).
+    const lst = lista.filter((e) => e.entityType === 'SHOW' && !/^Reserved/i.test(e.name)).map((e) => {
+      const s = sessoesHoje(e);
+      return { e, s, fut: s.filter((t) => hm2min(t) >= ag), d: dist(e.id) };
+    });
+    const prox = (x) => (x.fut.length ? hm2min(x.fut[0]) : 1e4);
+    lst.sort(VIVO_ORD === 'perto' ? (a, b) => ((a.fut.length ? 0 : 1) - (b.fut.length ? 0 : 1)) || porDist(a, b) || a.e.name.localeCompare(b.e.name)
+      : (a, b) => (prox(a) - prox(b)) || (!!favDe(b.e.id) - !!favDe(a.e.id)) || a.e.name.localeCompare(b.e.name));
+    html += '<div class="lista">' + lst.map(({ e, s, fut, d }) => {
+      let quando;
+      if (fut.length) {
+        const falta = hm2min(fut[0]) - ag;
+        quando = `Próxima <i class="prox">${h0(fut[0])}</i>${falta <= 90 ? ` <span class="falta">· ${falta <= 0 ? 'agora' : 'daqui a ' + falta + ' min'}</span>` : ''}`
+          + (fut.length > 1 ? ` · depois ${fut.slice(1, 4).map(h0).join(' · ')}${fut.length > 4 ? '\u00a0…' : ''}` : '');
+      } else quando = s.length ? 'Já não há mais sessões hoje' : (e.status === 'CLOSED' ? 'Sem sessões hoje' : 'Sem horário publicado');
+      return `<div class="lv${fut.length ? '' : ' acabou'}" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}${tag(e.id)}</b>`
+        + `<small>${quando}</small>${d != null ? `<small class="dist">${aPeTxt(d)}</small>` : ''}</div></div>`;
     }).join('') + '</div>';
   } else {
     let at = lista.filter((e) => e.entityType === 'ATTRACTION');
     if (VIVO_F === 'ela') at = at.filter((e) => e.id in CRIANCA || favDe(e.id));
-    at.sort((a, b) => ((ESTADO_ORD[a.status] ?? 9) - (ESTADO_ORD[b.status] ?? 9))
-      || ((a.queue?.STANDBY?.waitTime ?? 999) - (b.queue?.STANDBY?.waitTime ?? 999)) || a.name.localeCompare(b.name));
-    html += '<div class="lista">' + at.map((e) => {
+    const lst = at.map((e) => ({ e, d: dist(e.id) }));
+    const est = (x) => ESTADO_ORD[x.e.status] ?? 9;
+    lst.sort(VIVO_ORD === 'perto' ? (a, b) => (est(a) - est(b)) || porDist(a, b) || a.e.name.localeCompare(b.e.name)
+      : (a, b) => (est(a) - est(b)) || ((a.e.queue?.STANDBY?.waitTime ?? 999) - (b.e.queue?.STANDBY?.waitTime ?? 999)) || a.e.name.localeCompare(b.e.name));
+    html += '<div class="lista">' + lst.map(({ e, d }) => {
       const w = e.queue?.STANDBY?.waitTime;
       const pa = e.queue?.PAID_RETURN_TIME;
       const nota = CRIANCA[e.id];
-      const est = e.status === 'OPERATING'
+      const estado = e.status === 'OPERATING'
         ? `<span class="espera ${w >= 45 ? 'longa' : w >= 20 ? 'media' : ''}">${w != null ? w : '–'}<small>min</small></span>`
         : `<span class="estado e-${esc(e.status)}">${{ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'obras' }[e.status] || esc(e.status || '?')}</span>`;
-      const sub = [nota ? esc(nota) : '', pa && pa.price ? `Premier Access ${esc(pa.price.formatted || '')}` : ''].filter(Boolean).join(' · ');
-      return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}`
-        + `${noPlano.has(e.id) ? ' <span class="tag">no plano</span>' : ''}</b>${sub ? `<small>${sub}</small>` : ''}</div>${est}</div>`;
+      // Os próximos horários: até quando está aberta, ou a que horas abre.
+      const h = HORAS.m[e.id]?.[hoje];
+      const s = sessoesHoje(e).filter((t) => hm2min(t) >= ag);
+      let horas = '';
+      if (s.length) horas = `sessões ${s.slice(0, 3).map(h0).join(' · ')}${s.length > 3 ? '\u00a0…' : ''}`;
+      else if (h && h.a && h.f) {
+        if (e.status === 'OPERATING') horas = `até às ${h0(h.f)}`;
+        else if (e.status === 'CLOSED' && ag < hm2min(h.a)) horas = `abre às ${h0(h.a)}`;
+      }
+      const l1 = [d != null ? aPeTxt(d) : '', horas].filter(Boolean).join(' · ');
+      const l2 = [nota ? esc(nota) : '', pa && pa.price ? `Premier Access ${esc(pa.price.formatted || '')}` : ''].filter(Boolean).join(' · ');
+      return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}${tag(e.id)}</b>`
+        + `${l1 ? `<small class="dist">${l1}</small>` : ''}${l2 ? `<small>${l2}</small>` : ''}</div>${estado}</div>`;
     }).join('') + '</div>';
     if (VIVO_F === 'ela') html += '<p class="rodape">👧 Atrações calmas para 3 anos · as alturas mínimas confirmam-se sempre à entrada.</p>';
   }
   if (!lista.length) html += '<div class="vazio">Sem dados ao vivo. Puxa o ecrã para baixo para atualizar.</div>';
   $('s-vivo').innerHTML = html;
+  // Onde estão: só se já deram autorização (o pedido é no botão); de minuto a minuto.
+  if (VGEO.perm === null) vivoPermissao().then(() => { if (VGEO.perm === 'granted') vivoLocalizar(); else vivoRedesenhar(); });
+  else if (VGEO.perm === 'granted' && Date.now() - VGEO.at > 45000) vivoLocalizar();
 }
 
 function abrirEntidade(id) {
@@ -942,10 +1089,13 @@ function abrirEntidade(id) {
   const itens = PLANO.filter((i) => i.entidade_id === id);
   const hoje = agoraEm(TZ).data;
   const diaSug = DIAS.includes(hoje) ? hoje : (DIA || DIAS[0]);
+  const hh = HORAS.m[id]?.[hoje], q = posEnt(id), ref = refVivo(e.parque);
   abrirFolha(`<h3>${esc(e.name)} ${favDe(id)}</h3>
     <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
     ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b></p>` : ''}
     ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
+    ${hh && hh.a && hh.f ? `<p>Hoje: aberta <b>${h0(hh.a)}–${h0(hh.f)}</b></p>` : ''}
+    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p>` : ''}
     ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
     ${itens.length ? `<p class="mu">No plano: ${itens.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     <div class="campo"><label>Adicionar ao plano</label>
@@ -1527,7 +1677,9 @@ let _arrancou = false;
 // plano por mostrar. Nunca por baixo de quem está a escrever na folha.
 const redesenhar = () => { if ($('folha').hidden) renderAtual(); };
 function carregarTudo(forcar) {
-  return Promise.all([carregarPlano(), carregarAvisos(), carregarLive(forcar), carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais()]
+  const plano = carregarPlano(), live = carregarLive(forcar);
+  const horas = Promise.allSettled([plano, live]).then(() => carregarHoras(forcar));   // precisa de saber que ids buscar
+  return Promise.all([plano, carregarAvisos(), live, carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais(), horas]
     .map((p) => p.then(redesenhar, () => { })));
 }
 const atualizarTudo = (forcar) => carregarTudo(forcar);

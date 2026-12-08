@@ -217,6 +217,12 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .it-corpo .fav { font-size: 13px; }
 .it-corpo .local { display: block; color: var(--mu); font-size: 12px; margin-top: 1px; }
 .it-corpo p { margin: 4px 0 0; color: #4a5672; font-size: 13px; line-height: 1.35; }
+.horas { font-size: 12px; color: var(--mu); margin-top: 3px; line-height: 1.45; }
+.horas i { font-style: normal; }
+.horas i.esta { color: var(--tinta); font-weight: 800; }
+.horas i.passou { opacity: .45; text-decoration: line-through; }
+.horas.fora { color: #9a5310; font-weight: 600; }
+.horas.fora i.esta { color: inherit; }
 .it-check {
   width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--linha); background: #fff;
   color: #fff; font-weight: 800; font-size: 15px; line-height: 1; padding: 0; margin-top: 2px; justify-self: end;
@@ -259,6 +265,15 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .lv-tx small i { font-style: normal; }
 .lv-tx small i.passou { opacity: .45; }
 .lv-tx small i.prox { color: var(--rosa); font-weight: 800; }
+.lv-tx small.dist { color: #4a5672; }
+.lv-tx .falta { color: var(--rosa); font-weight: 700; }
+.lv.acabou { opacity: .6; }
+.vivo-ref { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--mu); margin: -2px 0 10px; }
+.vivo-ref b { color: var(--tinta); font-weight: 700; }
+.vivo-ref small { font-size: 12px; }
+.vivo-ref .lnk { font-size: 13px; }
+.seg.mini { margin: 0; padding: 3px; border-radius: 11px; flex: none; }
+.seg.mini button { padding: 5px 9px; font-size: 12px; border-radius: 8px; flex: none; }
 .tag { font-size: 11px; background: #fff7df; color: #7a5c12; border-radius: 6px; padding: 1px 6px; vertical-align: 2px; }
 .espera {
   min-width: 54px; text-align: center; font-weight: 800; font-size: 20px; color: var(--verde);

@@ -67,8 +67,12 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
 - **api.themeparks.wiki** (não oficial; lê a app da Disney): `/live`
   (estado, espera, sessões de HOJE) e `/schedule` (horários dos parques e
   Extra Magic Time). Disneyland Park `dae968d5-…`, Disney Adventure World
-  (antigo Walt Disney Studios) `ca888437-…`. As sessões dos espetáculos só
-  existem para o dia corrente.
+  (antigo Walt Disney Studios) `ca888437-…`. No `/live` as sessões dos
+  espetáculos são só as de hoje; o `/entity/{id}/schedule` de cada atração ou
+  espetáculo traz ~30 dias (espetáculos: `INFO` "Performance Time", uma por
+  sessão; atrações e restaurantes: `OPERATING` com abertura e fecho). A app
+  guarda esses horários em `dl_horas` (`carregarHoras`: os ids do plano e as
+  atrações dos dois parques, só os dias da viagem e o de hoje, de 6 em 6 h).
 - **api.open-meteo.com** — previsão hora a hora para Marne-la-Vallée.
 - A app lê as duas diretamente (CORS aberto); a vigia também.
 
@@ -127,6 +131,19 @@ ponto genérico 48.86872, 2.781826 ignora-se) → o hotel. Os itens `reserva`
 (fila virtual na app oficial) não vão ao mapa. Os marcadores juntam-se
 quando ficariam a menos de 30 px ao zoom atual e separam-se ao aproximar.
 Na folha do item há um mapa pequeno para escolher/acertar o sítio.
+
+## Horários e distâncias
+- No Plano, cada item ligado a uma atração/espetáculo tem uma linha pequena
+  com os horários desse dia (`horariosItem`): as sessões (a do plano a negrito;
+  hoje, as que passaram riscadas; hoje manda o `/live` se já as tiver) ou
+  a hora de abertura–fecho. Fica a laranja com ⚠️ quando a hora do plano não
+  bate (não há sessão a essa hora, ainda não abriu, já fechou).
+- No Ao vivo, cada linha tem os minutos e metros a pé (`aPeTxt`: 1,3 × a
+  linha reta, ~4 km/h, como no mapa) desde onde estão (GPS, se já autorizado
+  e a menos de 2,5 km da entrada) ou desde a entrada do parque
+  (`PARQUES[c].ent`); o botão "📍 Usar onde estou" pede o GPS. Atrações: até
+  que horas abre/fecha hoje. Espetáculos: a próxima sessão ("daqui a N min")
+  e as seguintes. Ordem: espera/próximos ou "Perto" (`dl_vivo_ord`).
 
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no
