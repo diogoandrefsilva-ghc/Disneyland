@@ -18,7 +18,11 @@
 //                desapareceram;
 //   chuva      — chuva nas próximas 3 horas (≥60% e ≥0,2 mm), no máximo uma
 //                vez em cada 3 horas;
-//   lembrete   — X minutos antes de um item com `lembrar_min`.
+//   lembrete   — X minutos antes de um item com `lembrar_min`;
+//   acertar    — com o resumo da manhã e o da véspera (uma vez cada): as horas
+//                do plano desse dia que não batem com os horários oficiais de
+//                cada atração/espetáculo (sessão que não existe, antes de
+//                abrir, depois de fechar). A app tem o botão para acertar.
 // O mesmo aviso nunca sai duas vezes: `avisos.chave` é UNIQUE.
 //
 // Pedidos:
@@ -26,7 +30,9 @@
 //   { acao: "vigiar" }  — a volta da vigia: service_role (o cron) ou uma
 //                         pessoa da app ("Verificar agora");
 //   { acao: "teste" }   — uma notificação de teste para os aparelhos de quem
-//                         pede.
+//                         pede;
+//   { acao: "acertar", dia } — só diz que horas desse dia não batem (não
+//                         avisa nem guarda nada; para testes).
 // Secrets do projeto (os mesmos das outras apps): VAPID_PUBLIC_KEY,
 // VAPID_PRIVATE_KEY, VAPID_SUBJECT (opcional).
 // verify_jwt LIGADO. Deploy: supabase functions deploy disney-vigia
@@ -91,6 +97,7 @@ type Estado = {
   chuva_ult?: Record<string, number>;
   meteo?: Meteo | null;
   meteo_em?: string;
+  acertar?: string[];
 };
 type Meteo = {
   hourly: { time: string[]; precipitation_probability: number[]; precipitation: number[]; temperature_2m: number[] };
@@ -165,6 +172,57 @@ function sessoesHoje(e: Live | undefined, hoje: string): string[] {
   if (!e || !e.showtimes) return [];
   return [...new Set(e.showtimes.filter((s) => dataDe(s.startTime) === hoje).map((s) => hm(s.startTime)))]
     .filter(Boolean).sort();
+}
+
+// Os horários oficiais de uma atração/espetáculo num dia: o /schedule de
+// cada entidade traz ~30 dias (o /live só tem hoje). Espetáculos: uma linha
+// "Performance Time" (INFO) por sessão; atrações e restaurantes: OPERATING.
+type Horas = { s: string[]; a?: string; f?: string };
+async function lerHorasEntidade(id: string, dia: string): Promise<Horas | null> {
+  const d = await getJson<{ schedule?: { date: string; type: string; openingTime?: string; closingTime?: string }[] }>(
+    `${API}/entity/${id}/schedule`);
+  const o: Horas = { s: [] };
+  let algum = false;
+  for (const x of d.schedule || []) {
+    if (x.date !== dia || !x.openingTime) continue;
+    algum = true;
+    const a = hm(x.openingTime), f = hm(x.closingTime);
+    if (x.type === "OPERATING") {
+      if (!o.a || a < o.a) o.a = a;
+      if (f && (!o.f || f > o.f)) o.f = f;
+    } else if (!o.s.includes(a)) o.s.push(a);
+  }
+  o.s.sort();
+  return algum ? o : null;
+}
+// As horas do plano desse dia (a partir de `desdeMin`) que não batem com os
+// horários oficiais. Hoje, as sessões do /live valem mais (se já as houver).
+async function horasAAcertar(plano: Item[], dia: string, live: Map<string, Live> | null, desdeMin: number): Promise<string[]> {
+  const itens = plano.filter((i) => i.dia === dia && !i.feito && i.hora && i.entidade_id && i.tipo !== "reserva"
+    && hm2min(i.hora) >= desdeMin);
+  const ids = [...new Set(itens.map((i) => i.entidade_id!))];
+  const horas = new Map<string, Horas | null>();
+  await Promise.all(ids.map(async (id) => {
+    try { horas.set(id, await lerHorasEntidade(id, dia)); } catch { /* fica sem */ }
+  }));
+  if (ids.length && !horas.size) throw new Error("sem horários das atrações");
+  const out: string[] = [];
+  for (const it of itens) {
+    const h = horas.get(it.entidade_id!);
+    const v = live ? sessoesHoje(live.get(it.entidade_id!), dia) : [];
+    const s = v.length ? v : h?.s || [];
+    const plan = it.hora!.slice(0, 5), m = hm2min(plan);
+    if (s.length) {
+      if (s.includes(plan)) continue;
+      // A mais perto (num empate, a mais tarde: chegar antes é melhor).
+      const perto = s.reduce((b, t) => (Math.abs(hm2min(t) - m) <= Math.abs(hm2min(b) - m) ? t : b));
+      out.push(`${it.titulo}: no plano ${h0(plan)}, ${s.length === 1 ? "a sessão é" : "a sessão mais perto é"} às ${h0(perto)}.`);
+    } else if (h?.a && h.f) {
+      if (m < hm2min(h.a)) out.push(`${it.titulo}: só abre às ${h0(h.a)} (no plano ${h0(plan)}).`);
+      else if (m >= hm2min(h.f)) out.push(`${it.titulo}: fecha às ${h0(h.f)} (no plano ${h0(plan)}).`);
+    }
+  }
+  return out;
 }
 
 function chuvaDoDia(m: Meteo | null | undefined, dia: string, deMin = 8 * 60, aMin = 22 * 60) {
@@ -357,6 +415,27 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
   if (DIAS.includes(hoje) && agora.min >= 7 * 60 && agora.min < 12 * 60) avisos.push(resumo(hoje, true));
   if (DIAS.includes(amanha) && agora.min >= 20 * 60 + 30) avisos.push(resumo(amanha, false));
 
+  // 4b) Com cada resumo, uma vez: as horas do plano que não batem com os
+  // horários oficiais (de manhã, só as que ainda estão para vir).
+  const acertar = async (dia: string, manha: boolean) => {
+    const chave = `acertar:${dia}:${manha ? "manha" : "vespera"}`;
+    est.acertar ||= [];
+    if (est.acertar.includes(chave)) return;
+    try {
+      const linhas = await horasAAcertar(plano, dia, manha ? live : null, manha ? agora.min : 0);
+      est.acertar.push(chave);
+      if (linhas.length) {
+        avisos.push({
+          tipo: "acertar", chave, url: APP_URL + "#dia-" + dia,
+          titulo: `⚠️ ${linhas.length === 1 ? "Uma hora" : linhas.length + " horas"} do plano a acertar · ${diaNome(dia)}`,
+          corpo: linhas.join("\n") + "\nNo plano há um botão para acertar num toque.",
+        });
+      }
+    } catch (e) { erros.push("acertar: " + (e as Error).message); }
+  };
+  if (DIAS.includes(hoje) && agora.min >= 7 * 60 && agora.min < 12 * 60) await acertar(hoje, true);
+  if (DIAS.includes(amanha) && agora.min >= 20 * 60 + 30) await acertar(amanha, false);
+
   // 5) Chuva nas próximas 3 horas (dias da viagem, 7h–21h).
   if (DIAS.includes(hoje) && est.meteo && agora.min >= 7 * 60 && agora.min < 21 * 60) {
     const hAgora = Math.floor(agora.min / 60);
@@ -399,7 +478,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
 
   // A primeira volta só aprende o que lá está: avisar "mudou" sem um antes
   // era inventar. Os resumos, os lembretes e as obras saem na mesma.
-  const aEnviar = primeira ? avisos.filter((a) => ["resumo", "lembrete", "chuva"].includes(a.tipo) || a.chave.startsWith("obras:")) : avisos;
+  const aEnviar = primeira ? avisos.filter((a) => ["resumo", "lembrete", "chuva", "acertar"].includes(a.tipo) || a.chave.startsWith("obras:")) : avisos;
   est.iniciado = true;
 
   const n = await guardarEEnviar(aEnviar);
@@ -490,6 +569,12 @@ Deno.serve(async (req) => {
         titulo: "🔔 Notificações ligadas", corpo: "É assim que vão chegar os avisos da Disneyland ✨" }]);
       const r = await rest<{ resultado: string }[]>("GET", "avisos?select=resultado&tipo=eq.teste&order=criado_em.desc&limit=1");
       return json({ ok: n > 0, resultado: r[0]?.resultado || null });
+    }
+    if (b.acao === "acertar") {
+      const dia = String((b as { dia?: string }).dia || "");
+      if (!DIAS.includes(dia)) return json({ error: "dia fora da viagem" }, 400);
+      const plano = await rest<Item[]>("GET", "plano?select=*&order=dia,hora.nullslast,ordem");
+      return json({ dia, linhas: await horasAAcertar(plano, dia, null, 0) });
     }
     if (b.acao === "vigiar" || !b.acao) return json(await vigiar());
     return json({ error: "ação desconhecida" }, 400);

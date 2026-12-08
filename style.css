@@ -223,6 +223,11 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .horas i.passou { opacity: .45; text-decoration: line-through; }
 .horas.fora { color: #9a5310; font-weight: 600; }
 .horas.fora i.esta { color: inherit; }
+.acertar {
+  display: inline-block; margin-top: 6px; border: 1px solid #f1cf9f; background: #fff4e3; color: #8a4a0c;
+  border-radius: 999px; padding: 5px 12px; font-weight: 700; font-size: 13px;
+}
+.acertar:active { background: #fde6c4; }
 .it-check {
   width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--linha); background: #fff;
   color: #fff; font-weight: 800; font-size: 15px; line-height: 1; padding: 0; margin-top: 2px; justify-self: end;
@@ -300,7 +305,8 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
   border-radius: 999px; padding: 7px 13px; font-weight: 700; font-size: 13px;
 }
 .av-ia:active { background: #ebe1fb; }
-.av-atracao, .av-espetaculo, .av-horario { border-left: 4px solid var(--laranja); }
+.av-atracao, .av-espetaculo, .av-horario, .av-acertar { border-left: 4px solid var(--laranja); }
+.av-plano { border-color: #f1cf9f; background: #fff4e3; color: #8a4a0c; }
 .av-chuva { border-left: 4px solid var(--azul); }
 .av-resumo { border-left: 4px solid var(--ouro); }
 

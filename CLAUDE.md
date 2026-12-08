@@ -82,7 +82,10 @@ service role, ou "Verificar agora" na app), `teste` (push só para quem pede).
 Compara com o que viu da última vez e avisa: horário de parque mudou;
 atração do plano parada ≥10 min (só se o item ainda está por fazer) e quando
 volta; em obras; sessões de um espetáculo do plano mudaram ou sumiram;
-chuva nas próximas 3 h; resumo às 7h e na véspera às 20:30; lembretes. A
+chuva nas próximas 3 h; resumo às 7h e na véspera às 20:30; lembretes. Com
+cada resumo (uma vez), o aviso `acertar`: as horas do plano desse dia que não
+batem com o `/schedule` de cada atração/espetáculo (de manhã, só as que ainda
+vêm). `{ acao: "acertar", dia }` devolve só essa lista, sem avisar (testes). A
 primeira volta só aprende (não avisa "mudou"). Secrets VAPID partilhados com
 as outras apps. Publicar: `supabase functions deploy disney-vigia` (ou pelo
 MCP do Supabase).
@@ -137,7 +140,10 @@ Na folha do item há um mapa pequeno para escolher/acertar o sítio.
   com os horários desse dia (`horariosItem`): as sessões (a do plano a negrito;
   hoje, as que passaram riscadas; hoje manda o `/live` se já as tiver) ou
   a hora de abertura–fecho. Fica a laranja com ⚠️ quando a hora do plano não
-  bate (não há sessão a essa hora, ainda não abriu, já fechou).
+  bate (não há sessão a essa hora, ainda não abriu, já fechou), com um botão
+  para acertar num toque (`acertarHora`: a sessão mais perto, ou a hora a que
+  abre; nada muda sem esse toque). O aviso `acertar` da vigia traz o botão
+  "📅 Acertar no plano", que abre esse dia.
 - No Ao vivo, cada linha tem os minutos e metros a pé (`aPeTxt`: 1,3 × a
   linha reta, ~4 km/h, como no mapa) desde onde estão (GPS, se já autorizado
   e a menos de 2,5 km da entrada) ou desde a entrada do parque

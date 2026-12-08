@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 8;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 9;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -332,7 +332,7 @@ async function carregarPlano() {
 async function carregarAvisos() {
   try {
     const [a, u] = await Promise.all([
-      sbReq('GET', 'avisos?select=id,criado_em,tipo,titulo,corpo,resultado&order=criado_em.desc&limit=60'),
+      sbReq('GET', 'avisos?select=id,criado_em,tipo,titulo,corpo,resultado,url&order=criado_em.desc&limit=60'),
       sbReq('GET', 'estado?select=valor&chave=eq.ultima').catch(() => []),
     ]);
     AVISOS = a || []; ULTIMA = u && u[0] ? u[0].valor : null;
@@ -630,7 +630,8 @@ function pillsVivo(it, eHoje) {
 }
 // Os outros horários de um item, a pequenino: as sessões do espetáculo nesse
 // dia (a do plano em negrito; hoje, as que já passaram riscadas) ou as horas
-// da atração. Avisa quando a hora do plano não bate com elas.
+// da atração. Avisa quando a hora do plano não bate com elas e oferece o
+// acerto num toque (a sessão mais perto, ou a hora a que abre).
 function horariosItem(it, eHoje) {
   if (!it.entidade_id || it.tipo === 'reserva') return '';
   const h = HORAS.m[it.entidade_id]?.[it.dia];
@@ -638,8 +639,10 @@ function horariosItem(it, eHoje) {
   let s = h?.s || [];
   if (e) { const v = sessoesHoje(e); if (v.length) s = v; }   // hoje manda o ao vivo (se já tem as sessões)
   const plan = hhmm(it.hora);
+  const ag = eHoje ? agoraEm(TZ).min : -1;
+  const btn = (hm, txt) => (it.feito || hm2min(hm) < ag ? ''
+    : `<button type="button" class="acertar" onclick="event.stopPropagation();acertarHora(${Number(it.id)},'${hm}')">${txt} ${h0(hm)}</button>`);
   if (s.length) {
-    const ag = eHoje ? agoraEm(TZ).min : -1;
     const bate = !plan || s.includes(plan);
     let v = s, ini = 0;
     if (s.length > 8) {          // encontros de meia em meia hora: as mais perto da hora do plano
@@ -649,15 +652,37 @@ function horariosItem(it, eHoje) {
     }
     const lista = (ini > 0 ? '… ' : '') + v.map((t) => `<i class="${t === plan ? 'esta' : ''}${hm2min(t) < ag ? ' passou' : ''}">${h0(t)}</i>`).join(' · ')
       + (ini + v.length < s.length ? ' …' : '');
-    return `<div class="horas${bate ? '' : ' fora'}">${bate ? '🎭' : `⚠️ Às ${h0(plan)} não há sessão:`} ${lista}</div>`;
+    const sug = bate ? '' : sessaoPerto(s.filter((t) => hm2min(t) >= ag), plan);
+    return `<div class="horas${bate ? '' : ' fora'}">${bate ? '🎭' : `⚠️ Às ${h0(plan)} não há sessão:`} ${lista}</div>`
+      + (sug ? btn(sug, 'Acertar para as') : '');
   }
   if (h && h.a && h.f) {
     const m = hm2min(plan), hor = `${h0(h.a)}–${h0(h.f)}`;
-    if (m < hm2min(h.a)) return `<div class="horas fora">⚠️ Só abre às ${h0(h.a)} · ${hor}</div>`;
+    if (m < hm2min(h.a)) return `<div class="horas fora">⚠️ Só abre às ${h0(h.a)} · ${hor}</div>${btn(h.a, 'Passar para as')}`;
     if (m >= hm2min(h.f)) return `<div class="horas fora">⚠️ Já fechou · ${hor}</div>`;
     return `<div class="horas">🕘 ${hor}</div>`;
   }
   return '';
+}
+// A sessão mais perto de uma hora (num empate, a mais tarde: chegar antes
+// é melhor do que chegar depois).
+function sessaoPerto(lista, hm) {
+  const alvo = hm2min(hm);
+  return lista.reduce((b, t) => (b == null || Math.abs(hm2min(t) - alvo) <= Math.abs(hm2min(b) - alvo) ? t : b), null);
+}
+async function acertarHora(id, hm) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it || !it.hora) return;
+  const d = { hora: hm };
+  if (it.fim) d.fim = somarMin(hhmm(it.fim), hm2min(hm) - hm2min(it.hora));
+  try {
+    const r = await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=representation' });
+    const k = PLANO.findIndex((x) => x.id === id);
+    if (k >= 0) PLANO[k] = (r && r[0]) || Object.assign({}, it, d);
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    toast(`Passou para as ${h0(hm)} ✓`);
+    renderAtual();
+  } catch (e) { toast('Não consegui guardar: ' + e.message, 1); }
 }
 function cartaoItem(it, eHoje) {
   const [ic] = TIPOS[it.tipo] || TIPOS.outro;
@@ -1122,11 +1147,12 @@ function renderAvisos() {
   html += `<div class="card vigia"><b>👀 A vigia</b><span>${ULTIMA && ULTIMA.quando
     ? `Última verificação: ${esc(quandoTxt(ULTIMA.quando))}${erros ? ` · ⚠️ ${esc(ULTIMA.erros.join('; '))}` : ' ✓'}`
     : 'Começa a vigiar a 9 de dezembro, de 5 em 5 minutos.'}</span>
-    <small>Avisa se mudar o horário de um parque, se uma atração do plano parar, se um espetáculo mudar de hora ou for cancelado, se vier chuva, e lembra o que tem 🔔. Todas as manhãs às 7h manda o resumo do dia.</small></div>`;
+    <small>Avisa se mudar o horário de um parque, se uma atração do plano parar, se um espetáculo mudar de hora ou for cancelado, se vier chuva, e lembra o que tem 🔔. Todas as manhãs às 7h manda o resumo do dia; nesse e no da véspera (20:30) avisa também se alguma hora do plano não bate com os horários oficiais.</small></div>`;
   if (!AVISOS.length) html += '<div class="vazio">Ainda não há avisos.</div>';
   else html += '<div class="lista avisos">' + AVISOS.map((a) => `<div class="av av-${esc(a.tipo)}">
       <div><b>${esc(a.titulo)}</b><p>${esc(a.corpo)}</p><small>${esc(quandoTxt(a.criado_em))}${a.resultado ? ' · ' + esc(a.resultado) : ''}</small>
-      ${iaDoAviso(a) ? `<button type="button" class="av-ia" onclick="iaDeAviso(${Number(a.id)})">✨ Rever o plano com a IA</button>` : ''}</div>
+      ${iaDoAviso(a) ? `<button type="button" class="av-ia" onclick="iaDeAviso(${Number(a.id)})">✨ Rever o plano com a IA</button>` : ''}
+      ${a.tipo === 'acertar' && /#dia-\d{4}-\d\d-\d\d$/.test(a.url || '') ? `<button type="button" class="av-ia av-plano" onclick="irParaHash('${a.url.slice(-15)}')">📅 Acertar no plano</button>` : ''}</div>
     </div>`).join('') + '</div>';
   $('s-avisos').innerHTML = html;
   pushPintar();
