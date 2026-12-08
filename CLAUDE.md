@@ -34,6 +34,13 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `db/vigia-cron.sql` — o pg_cron que chama a vigia de 5 em 5 minutos.
 - `supabase/functions/disney-vigia/index.ts` — a Edge Function "vigia".
 
+## Login
+Como na Garrafeira/SplitBill: **Entrar com Google** (`/auth/v1/authorize?
+provider=google`, volta com a sessão no `#`, que `sbTratarHashAuth` apanha)
+ou email + password. O Diogo e a Margarida só têm conta Google. O endereço
+do GitHub Pages tem de estar em Supabase › Authentication › URL
+Configuration › Redirect URLs, senão o Google devolve para o Site URL.
+
 ## Dados
 - `disney.allowed_users` (quem entra) e `disney.config` (`admin_email`).
   Semeados a partir de `planoferias.members`. O admin dá e tira acesso na
