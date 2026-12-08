@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 3;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 4;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -219,8 +219,11 @@ async function sbTratarHashAuth() {
   const qs = new URLSearchParams(location.search || '');
   const g = (k) => hs.get(k) || qs.get(k);
   if (g('error') || g('error_code')) {
+    // Link de email gasto/expirado, ou o Google que não deixou (cancelado, etc.).
+    const link = /otp|expired|invalid.*link/i.test((g('error_code') || '') + ' ' + (g('error_description') || ''));
     sbLimparHash(); mostrar('page-login');
-    authStatus('login-status', 'Esse link já não serve. Pede outro.', true);
+    authStatus('login-status', link ? 'Esse link já não serve. Pede outro.'
+      : (g('error') === 'access_denied' ? 'Entrada com o Google cancelada.' : (g('error_description') || 'Não foi possível entrar.')), true);
     return true;
   }
   const access_token = g('access_token');
@@ -236,6 +239,12 @@ async function sbTratarHashAuth() {
     mostrar('page-nova-pass'); return true;
   }
   await sbAposLogin(); return true;
+}
+// Google: o Supabase trata do OAuth e volta para aqui com a sessão no #
+// (access_token…), que o sbTratarHashAuth apanha — como na Garrafeira.
+function sbLoginGoogle() {
+  authStatus('login-status', 'A abrir o Google…');
+  location.href = `${SB_URL}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(location.origin + location.pathname)}`;
 }
 async function sbLoginEmail() {
   const email = $('login-email').value.trim(), password = $('login-password').value;

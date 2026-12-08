@@ -64,6 +64,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(47, 91, 183,
 .auth-status { margin: 12px 0 0; font-size: 14px; color: var(--mu); }
 .auth-status.erro { color: var(--vermelho); }
 .auth-nota { font-size: 13px; color: var(--mu); margin: 14px 0 0; }
+.btn-google {
+  width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border: 1px solid #d5dbe6; border-radius: 12px; padding: 12px 16px; background: #fff;
+  color: #1f2a44; font-weight: 700; box-shadow: 0 1px 2px rgba(20, 30, 70, .08);
+}
+.btn-google:active { background: #f3f5f9; }
+.auth-ou { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; font-size: 12px; color: var(--mu); }
+.auth-ou::before, .auth-ou::after { content: ''; flex: 1; height: 1px; background: #e3e8f0; }
 
 /* ── Botões ── */
 .btn-pri, .btn-sec, .btn-apagar {
