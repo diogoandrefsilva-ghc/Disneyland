@@ -3,12 +3,12 @@
    as funções têm de ser globais. Secções (grep pelo título):
    CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS (plano, avisos) ·
    AO VIVO (themeparks.wiki) · METEOROLOGIA (open-meteo) · NAVEGAÇÃO ·
-   ECRÃ DO PLANO · MAPA DO PLANO · ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS ·
-   FOLHA DO ITEM ·
-   NOTIFICAÇÕES PUSH · ARRANQUE */
+   ECRÃ DO PLANO · MAPA DO PLANO · ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS ·
+   ECRÃ MAIS · FOLHA DO ITEM (ver · editar · não fizemos) · ASSISTENTE IA ·
+   ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 11;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 12;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -46,6 +46,7 @@ const SITIOS = {
   '33abfdae-8cbc-4d10-bde7-5a72d3ba3e12': [48.87205, 2.77770, 'Main Street (o desfile passa aqui)'],
   'f536a088-893e-46a4-be13-8a7e80fd4c29': [48.87125, 2.77890, 'Town Square'],
   'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87345, 2.77605, 'Castle Stage, atrás do castelo'],
+  '00e5085b-f054-4d69-ade7-b38aa0fd1baa': [48.87406, 2.77810, 'Videopolis (Discoveryland)'],
   '000d0808-5322-4e37-81b4-1ede6118007e': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
   'c33ca364-5b9b-45f9-813e-8d0f820fdd18': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
   'fd48752c-80dc-4993-aff2-3d6ea33593e4': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
@@ -319,6 +320,34 @@ const minParis = (it) => (it.hora ? hm2min(it.hora) + (it.fuso === 'Europe/Lisbo
 function ordenarPlano() {
   PLANO.sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0) || (minParis(a) - minParis(b)) || (a.ordem - b.ordem) || (a.id - b.id));
 }
+// Feito pela hora: o que ficou para trás conta como feito, sem ninguém marcar
+// (e sem gravar: decide-se aqui, igual nos dois telemóveis). O "✓" à mão
+// continua a valer (com a hora a que se marcou); o "não fizemos" grava-se
+// (`nao_feito`) e fica riscado, com a nota, até se voltar a encaixar.
+// Um item acaba no `fim`, senão quando começa o seguinte, sem passar a
+// duração habitual do tipo (DUR); dura pelo menos 10 min.
+const DUR = { voo: 30, transporte: 30, hotel: 20, atracao: 30, espetaculo: 30, personagem: 30,
+  refeicao: 60, pausa: 30, reserva: 10, passeio: 45, outro: 30 };
+function fimParis(it) {
+  const ini = minParis(it);
+  const f = it.fim ? hm2min(it.fim) + (it.fuso === 'Europe/Lisbon' ? 60 : 0) : NaN;
+  if (f > ini) return f;
+  const max = ini + (DUR[it.tipo] ?? 30);
+  const prox = PLANO.find((x) => x.dia === it.dia && x.hora && x.id !== it.id && minParis(x) > ini);
+  return prox ? Math.min(max, Math.max(minParis(prox), ini + 10)) : max;
+}
+// Só pela hora: futuro | agora (a decorrer) | passou. Sem hora, passa com o dia.
+function estadoHora(it, a) {
+  a = a || agoraEm(TZ);
+  if (it.dia !== a.data) return it.dia < a.data ? 'passou' : 'futuro';
+  if (!it.hora) return 'futuro';
+  const ini = minParis(it);
+  return a.min < ini ? 'futuro' : a.min < fimParis(it) ? 'agora' : 'passou';
+}
+// nao (não fizemos) | feito (à mão) | passou (conta como feito) | agora | futuro
+const estadoDe = (it, a) => (it.nao_feito ? 'nao' : it.feito ? 'feito' : estadoHora(it, a));
+const eFeito = (it, a) => { const e = estadoDe(it, a); return e === 'feito' || e === 'passou'; };
+const ePorFazer = (it, a) => { const e = estadoDe(it, a); return e === 'futuro' || e === 'agora'; };
 async function carregarPlano() {
   try {
     PLANO = await sbReq('GET', 'plano?select=*&order=dia,hora.nullslast,ordem,id');
@@ -657,7 +686,7 @@ function pillsVivo(it, eHoje) {
     // é já (até 45 min), a de agora; para o resto, a habitual à hora do plano
     // (do histórico da vigia).
     const ja = eHoje && (!it.hora || hm2min(it.hora) <= agoraEm(TZ).min + 45);
-    if (it.feito || it.tipo === 'reserva') { /* nada */ }
+    if (!ePorFazer(it) || it.tipo === 'reserva') { /* nada */ }
     else if (e.status === 'REFURBISHMENT') pills.push('<span class="pill mau">🚧 em obras</span>');
     else if (eHoje && e.status === 'DOWN') pills.push('<span class="pill aviso">🟠 parada</span>');
     else if (eHoje && e.status === 'CLOSED' && ja) pills.push('<span class="pill">⚪ fechada</span>');
@@ -668,7 +697,7 @@ function pillsVivo(it, eHoje) {
       const t = esperaTipica(e.id, hm2min(it.hora));
       if (t != null) pills.push(`<span class="pill tip" title="Espera habitual a esta hora (${espDiasTxt()})">⏱ ~${t} min de fila</span>`);
     }
-  } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva') {
+  } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva' && ePorFazer(it)) {
     // As sessões vão na linha dos horários (horariosItem); aqui só o "não há".
     if (!sessoesHoje(e).length && e.status === 'CLOSED' && !HORAS.m[e.id]?.[it.dia]?.s?.length) pills.push('<span class="pill">sem sessões hoje (ainda?)</span>');
   }
@@ -679,14 +708,14 @@ function pillsVivo(it, eHoje) {
 // da atração. Avisa quando a hora do plano não bate com elas e oferece o
 // acerto num toque (a sessão mais perto, ou a hora a que abre).
 function horariosItem(it, eHoje) {
-  if (!it.entidade_id || it.tipo === 'reserva' || it.feito) return '';
+  if (!it.entidade_id || it.tipo === 'reserva' || !ePorFazer(it)) return '';
   const h = HORAS.m[it.entidade_id]?.[it.dia];
   const e = eHoje ? ENT.get(it.entidade_id) : null;
   let s = h?.s || [];
   if (e) { const v = sessoesHoje(e); if (v.length) s = v; }   // hoje manda o ao vivo (se já tem as sessões)
   const plan = hhmm(it.hora);
   const ag = eHoje ? agoraEm(TZ).min : -1;
-  const btn = (hm, txt) => (it.feito || hm2min(hm) < ag ? ''
+  const btn = (hm, txt) => (hm2min(hm) < ag ? ''
     : `<button type="button" class="acertar" onclick="event.stopPropagation();acertarHora(${Number(it.id)},'${hm}')">${txt} ${h0(hm)}</button>`);
   if (s.length) {
     const bate = !plan || s.includes(plan);
@@ -728,31 +757,42 @@ async function acertarHora(id, hm) {
     ordenarPlano(); lsSet('dl_plano', PLANO);
     toast(`Passou para as ${h0(hm)} ✓`);
     renderAtual();
+    if (VER === id && !$('folha').hidden) verItem(id);
   } catch (e) { toast('Não consegui guardar: ' + e.message, 1); }
 }
+// Os tipos que valem a pena ligar a uma atração ou espetáculo oficial (dá o
+// estado ao vivo, os horários do dia e os avisos da vigia).
+const LIGAVEL = new Set(['atracao', 'espetaculo', 'personagem']);
+const porLigar = (it) => !it.entidade_id && LIGAVEL.has(it.tipo);
 function cartaoItem(it, eHoje, comLocal = true) {
   const [ic] = TIPOS[it.tipo] || TIPOS.outro;
+  const est = estadoDe(it);
+  const feito = est === 'feito' || est === 'passou', vem = est === 'futuro' || est === 'agora';
   const pills = pillsVivo(it, eHoje);
-  if (it.hora && it.fuso !== 'Europe/Lisbon' && it.parque !== 'aeroporto') {
+  if (vem && it.hora && it.fuso !== 'Europe/Lisbon' && it.parque !== 'aeroporto') {
     const m = meteoHora(it.dia, Math.floor(hm2min(it.hora) / 60));
     if (m && m.p >= 50 && m.mm >= 0.1) pills.push(`<span class="pill chuva">🌧️ ${m.p}%</span>`);
   }
-  if (it.lembrar_min != null && !it.feito) pills.push(`<span class="pill lem" title="Lembrete">🔔 ${it.lembrar_min ? it.lembrar_min + ' min' : 'na hora'}</span>`);
-  if (it.fuso === 'Europe/Lisbon') pills.push('<span class="pill">🇵🇹 hora de Lisboa</span>');
-  if (it.feito && it.feito_em) pills.unshift(`<span class="pill bom">✓ feito ${feitoTxt(it, it.dia)}</span>`);
+  if (it.lembrar_min != null && vem) pills.push(`<span class="pill lem" title="Lembrete">🔔 ${it.lembrar_min ? it.lembrar_min + ' min' : 'na hora'}</span>`);
+  if (it.fuso === 'Europe/Lisbon' && vem) pills.push('<span class="pill">🇵🇹 hora de Lisboa</span>');
+  if (vem && porLigar(it)) pills.push('<span class="pill lig" title="Sem estado ao vivo nem avisos: toca para ligar">🔗 por ligar</span>');
+  if (est === 'agora') pills.unshift('<span class="pill agora">▶ agora</span>');
+  if (est === 'feito' && it.feito_em) pills.unshift(`<span class="pill bom">✓ feito ${feitoTxt(it, it.dia)}</span>`);
+  if (est === 'nao') pills.unshift('<span class="pill mau">✗ não fizemos</span>');
   const f0 = it.entidade_id ? favDe(it.entidade_id) : '';
   const fav = f0 && !it.titulo.includes(f0) ? f0 : '';   // não repetir o que o título já tem
-  return `<div class="item t-${esc(it.tipo)}${it.feito ? ' feito' : ''}">
+  const ck = feito ? ['✓', 'Feito — toca se não fizeram'] : est === 'nao' ? ['✗', 'Não fizemos'] : ['', 'Marcar como feito'];
+  return `<div class="item t-${esc(it.tipo)}${feito ? ' feito' : est === 'nao' ? ' nao' : est === 'agora' ? ' agora' : ''}">
     <div class="it-hora">${it.hora ? h0(hhmm(it.hora)) : '—'}</div>
     <div class="it-dot">${ic}</div>
     <div class="it-corpo" onclick="abrirItem(${it.id})">
       <b>${esc(it.titulo)}${fav ? ' <span class="fav">' + fav + '</span>' : ''}</b>
       ${comLocal && it.parque && LOCAIS[it.parque] ? `<small class="local">${esc(LOCAIS[it.parque])}</small>` : ''}
       ${horariosItem(it, eHoje)}
-      ${it.nota && !it.feito ? `<p class="nota">${esc(it.nota)}</p>` : ''}
+      ${it.nota && !feito ? `<p class="nota">${esc(it.nota)}</p>` : ''}
       ${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
     </div>
-    <button type="button" class="it-check" aria-label="Feito" onclick="marcarFeito(${it.id})">${it.feito ? '✓' : ''}</button>
+    <button type="button" class="it-check" aria-label="${ck[1]}" onclick="toqueCheck(${it.id})">${ck[0]}</button>
   </div>`;
 }
 
@@ -763,13 +803,28 @@ function feitoTxt(it, dia) {
   const d = dataEmParis(it.feito_em);
   return `${d === dia ? '' : diaCurto(d) + ' '}às ${h0(hmLocal(it.feito_em, TZ))}`;
 }
-async function marcarFeito(id) {
+// O círculo à direita do cartão: o que ainda vem marca-se feito à mão (já
+// fizemos, antes da hora); o que já está feito (pela hora ou à mão) pergunta
+// "não fizeram?"; um "✓" posto por engano num item que ainda vem desfaz-se.
+function toqueCheck(id) {
   const it = PLANO.find((x) => x.id === id);
   if (!it) return;
-  const antes = { feito: it.feito, feito_em: it.feito_em || null };
-  it.feito = !it.feito; it.feito_em = it.feito ? new Date().toISOString() : null; renderAtual();
-  try { await sbReq('PATCH', `plano?id=eq.${id}`, { feito: it.feito, feito_em: it.feito_em }, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO); }
-  catch (e) { Object.assign(it, antes); renderAtual(); toast('Não gravou: ' + e.message, 1); }
+  const est = estadoDe(it);
+  if (est === 'futuro' || est === 'agora') marcarFeito(id, true);
+  else if (est === 'feito' && estadoHora(it) !== 'passou') marcarFeito(id, false);
+  else if (est === 'nao') verItem(id);
+  else abrirNaoFeito(id);
+}
+async function marcarFeito(id, sim, reabrir) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return;
+  const antes = { feito: it.feito, feito_em: it.feito_em || null, nao_feito: !!it.nao_feito };
+  const d = { feito: !!sim, feito_em: sim ? new Date().toISOString() : null, nao_feito: false };
+  Object.assign(it, d); renderAtual();
+  try {
+    await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO);
+    if (reabrir) verItem(id);        // na folha do item: mostra-o já como ficou
+  } catch (e) { Object.assign(it, antes); renderAtual(); toast('Não gravou: ' + e.message, 1); }
 }
 
 /* ── MAPA DO PLANO ───────────────────────────────────────────────────────
@@ -872,7 +927,8 @@ function listaMapa(eHoje) {
       sub = esc(nome) + (d > 60 ? ` · 🚶 ~${minutosAPe(d)} min` : '');
       antes = ps.p;
     }
-    return `<button type="button" class="ml t-${esc(it.tipo)}${it.feito ? ' feito' : ''}${ps ? '' : ' sem'}" onclick="focarNoMapa(${it.id})">`
+    const est = estadoDe(it);
+    return `<button type="button" class="ml t-${esc(it.tipo)}${est === 'feito' || est === 'passou' ? ' feito' : est === 'nao' ? ' nao' : ''}${ps ? '' : ' sem'}" onclick="focarNoMapa(${it.id})">`
       + `<span class="ml-n">${k + 1}</span><span class="ml-h">${it.hora ? h0(hhmm(it.hora)) : '—'}</span>`
       + `<span class="ml-t"><b>${esc(it.titulo)}</b><small>${sub}</small></span>${w}</button>`;
   }).join('') + '</div>';
@@ -937,12 +993,12 @@ function desenharMarcadores(enquadrar) {
   const agora = agoraEm(TZ);
   const eHoje = DIA === agora.data;
   const itens = PLANO.filter((i) => i.dia === DIA);
-  const prox = eHoje ? itens.find((i) => !i.feito && i.hora && minParis(i) >= agora.min - 15) : null;
+  const prox = eHoje ? itens.find((i) => ePorFazer(i, agora) && i.hora && i.tipo !== 'reserva') : null;
   const { grupos, rota } = gruposDoDia();
   const desenho = grupos.map((g) => ({
     g,
     ids: g.itens.map((x) => x.it.id),
-    cls: `mk t-${g.itens[0].it.tipo}${g.itens.every((x) => x.it.feito) ? ' feito' : ''}${prox && g.itens.some((x) => x.it === prox) ? ' prox' : ''}`,
+    cls: `mk t-${g.itens[0].it.tipo}${g.itens.every((x) => !ePorFazer(x.it, agora)) ? ' feito' : ''}${prox && g.itens.some((x) => x.it === prox) ? ' prox' : ''}`,
     rot: rotuloGrupo(g.itens.map((x) => x.n)),
     pop: popupGrupo(g, eHoje),
   }));
@@ -979,12 +1035,16 @@ function popupGrupo(g, eHoje) {
   return '<div class="pp">' + (umSitio ? `<small class="pp-sitio">📍 ${esc(g.itens[0].nome || '')}</small>` : '')
     + g.itens.map(({ it, n, nome }) => {
       const pills = pillsVivo(it, eHoje);
-      return `<div class="pp-it t-${esc(it.tipo)}${it.feito ? ' feito' : ''}" onclick="abrirItem(${it.id})">`
+      const est = estadoDe(it);
+      return `<div class="pp-it t-${esc(it.tipo)}${est === 'feito' || est === 'passou' ? ' feito' : est === 'nao' ? ' nao' : ''}" onclick="abrirItem(${it.id})">`
         + `<span class="pp-n">${n}</span><div><b>${it.hora ? h0(hhmm(it.hora)) + ' · ' : ''}${esc(it.titulo)}</b>`
         + (umSitio ? '' : `<small class="pp-sitio">📍 ${esc(nome || '')}</small>`)
         + `${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}<span class="pp-abrir">Abrir ›</span></div></div>`;
-    }).join('') + '</div>';
+    }).join('') + `<a class="pp-ir" href="${gmapsAPe(g.p)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a></div>`;
 }
+// Caminho a pé no Google Maps até um ponto (sai de onde o telemóvel está).
+const gmapsAPe = (p) => `https://www.google.com/maps/dir/?api=1&destination=${(+p[0]).toFixed(6)},${(+p[1]).toFixed(6)}&travelmode=walking`;
+const btnGmaps = (p) => `<a class="btn-gmaps" href="${gmapsAPe(p)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a>`;
 
 function mapaEnquadrar() {
   if (!MAPA) return;
@@ -1172,7 +1232,7 @@ function abrirEntidade(id) {
   const s = sessoesHoje(e);
   const w = e.queue?.STANDBY?.waitTime;
   const itens = PLANO.filter((i) => i.entidade_id === id);
-  const porFazer = itens.filter((i) => !i.feito), feitas = itens.filter((i) => i.feito);
+  const porFazer = itens.filter((i) => ePorFazer(i)), feitas = itens.filter((i) => eFeito(i)), naos = itens.filter((i) => i.nao_feito);
   const hoje = agoraEm(TZ).data;
   const diaSug = DIAS.includes(hoje) ? hoje : (DIA || DIAS[0]);
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), ref = refVivo(e.parque);
@@ -1181,14 +1241,15 @@ function abrirEntidade(id) {
     ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b></p>` : ''}
     ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
     ${hh && hh.a && hh.f ? `<p>Hoje: aberta <b>${h0(hh.a)}–${h0(hh.f)}</b></p>` : ''}
-    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p>` : ''}
+    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p>${btnGmaps(q)}` : ''}
     ${e.entityType === 'ATTRACTION' && esperaResumo(id) ? `<p class="mu">⏱ ${esperaResumo(id)} <small>(${espDiasTxt()})</small></p>` : ''}
     ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
     ${porFazer.length ? `<p class="mu">📅 No plano: ${porFazer.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
+    ${naos.length ? `<p class="nao-txt">✗ Não fizemos: ${naos.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     ${DIAS.includes(hoje) ? `<button type="button" class="btn-sec btn-fizemos" onclick="fizemosAgora('${id}')">✓ Fizemos agora</button>` : ''}
     <div class="campo"><div class="lab-linha"><label>Adicionar ao plano</label>${encDisponivel()
-      ? `<button type="button" id="enc-pedir" class="btn-ia-onde" onclick="encPedir('${id}')"${ENC.id === id && ENC.a_pedir ? ' disabled' : ''}>${ENC.id === id && ENC.res ? '✨ Pedir outra vez' : '✨ Onde encaixar?'}</button>` : ''}</div>
+      ? `<button type="button" id="enc-pedir" class="btn-ia-onde" onclick="encPedir('${id}')"${ENC.a_pedir ? ' disabled' : ''}>${ENC.id === id && !ENC.item && ENC.res ? '✨ Pedir outra vez' : '✨ Onde encaixar?'}</button>` : ''}</div>
       <div id="enc-res" data-id="${id}">${encHtml(id)}</div>
       <div class="linha2"><select id="ent-dia">${DIAS.map((d) => `<option value="${d}"${d === diaSug ? ' selected' : ''}>${diaCurto(d)}</option>`).join('')}</select>
       <input id="ent-hora" type="time" value="${s.find((t) => hm2min(t) >= agoraEm(TZ).min) || ''}"></div></div>
@@ -1202,11 +1263,13 @@ async function fizemosAgora(id) {
   if (!e || !DIAS.includes(a.data)) return;
   const quando = new Date().toISOString();
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - a.min) : 9999);
-  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito).sort((x, y) => dist(x) - dist(y))[0];
+  // (um "não fizemos" de hoje também conta: afinal fizeram)
+  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && (i.nao_feito || ePorFazer(i, a)))
+    .sort((x, y) => dist(x) - dist(y))[0];
   try {
     if (it) {
-      await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando }, { Prefer: 'return=minimal' });
-      Object.assign(it, { feito: true, feito_em: quando });
+      await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando, nao_feito: false }, { Prefer: 'return=minimal' });
+      Object.assign(it, { feito: true, feito_em: quando, nao_feito: false });
     } else {
       const r = await sbReq('POST', 'plano', { dia: a.data, hora: a.hm, fuso: TZ, titulo: e.name,
         tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque, entidade_id: id,
@@ -1242,8 +1305,7 @@ function renderAtracoes() {
   }
   const doTipo = (e) => (ATR_T === 'atr' ? e.entityType === 'ATTRACTION' : e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
   const todas = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && doTipo(e)));
-  const feita = (id) => (porEnt.get(id) || []).some((i) => i.feito);
-  const marcada = (id) => (porEnt.get(id) || []).some((i) => !i.feito);
+  const feita = (id) => (porEnt.get(id) || []).some((i) => eFeito(i));
   const nPlano = todas.filter((e) => porEnt.has(e.id)).length, nFeitas = todas.filter((e) => feita(e.id)).length;
   const planoFeitas = todas.filter((e) => porEnt.has(e.id) && feita(e.id)).length;
   let html = `<div class="seg">${[['atr', '🎢 Atrações'], ['shows', '🎭 Espetáculos']].map(([t, n]) =>
@@ -1276,15 +1338,15 @@ function atrLista() {
     const lst = (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && doTipo(e)).filter((e) => {
       const its = porEnt.get(e.id) || [];
       if (ATR_F === 'ela' && !(e.id in CRIANCA || favDe(e.id))) return false;
-      if (ATR_F === 'plano' && !its.some((i) => !i.feito)) return false;
-      if (ATR_F === 'feitas' && !its.some((i) => i.feito)) return false;
+      if (ATR_F === 'plano' && !its.some((i) => ePorFazer(i))) return false;
+      if (ATR_F === 'feitas' && !its.some((i) => eFeito(i))) return false;
       return !q || semAcento(e.name).includes(q);
     }).sort((a, b) => nomeOrdem(a.name).localeCompare(nomeOrdem(b.name)));
     if (!lst.length) continue;
     html += `<h4 class="atr-pq">${PARQUES[c].ic} ${esc(PARQUES[c].nome)} <small>${lst.length}</small></h4><div class="lista">`;
     html += lst.map((e) => {
       const its = (porEnt.get(e.id) || []).slice().sort((a, b) => (a.dia + (a.hora || '')).localeCompare(b.dia + (b.hora || '')));
-      const feitas = its.filter((i) => i.feito), marc = its.filter((i) => !i.feito);
+      const feitas = its.filter((i) => eFeito(i)), marc = its.filter((i) => ePorFazer(i)), naos = its.filter((i) => i.nao_feito);
       const w = e.queue?.STANDBY?.waitTime;
       const dir = e.entityType !== 'ATTRACTION' ? ''
         : e.status === 'OPERATING' ? (w != null ? `<span class="espera ${w >= 45 ? 'longa' : w >= 20 ? 'media' : ''}">${w}<small>min</small></span>` : '')
@@ -1293,6 +1355,7 @@ function atrLista() {
       const linhas = [
         marc.length ? `<small class="marc">📅 ${marc.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(' · ')}</small>` : '',
         feitas.length ? `<small class="feita">✓ ${feitas.map((i) => feitoTxt(i, '')).join(' · ')}</small>` : '',
+        naos.length && !feitas.length ? `<small class="nao">✗ não fizemos ${naos.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(' · ')}</small>` : '',
         CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
         t != null ? `<small>⏱ costuma ~${t} min a esta hora</small>` : '',
       ].join('');
@@ -1371,14 +1434,24 @@ async function acessoRetirar(email) {
   catch (e) { toast(e.message, 1); }
 }
 
-/* ── FOLHA DO ITEM ───────────────────────────────────────────────────── */
+/* ── FOLHA DO ITEM ───────────────────────────────────────────────────────
+   Tocar num item abre-o para VER (o estado, os horários e as filas desse
+   dia, a nota, onde é e o caminho a pé no Google Maps); "✏️ Editar" abre o
+   formulário. Um item novo vai direto ao formulário. "Não fizemos" (no
+   círculo do cartão, ou aqui) pergunta porquê e oferece a IA para o voltar
+   a encaixar, ou descartá-lo: fica riscado no plano, com a nota. */
+let VER = null;             // o id do item aberto para ver (para o refrescar)
 function abrirFolha(html) {
+  fecharMiniMapa();         // o mapa pequeno da folha de antes
+  VER = null;
   $('folha-in').innerHTML = html;
+  $('folha-in').scrollTop = 0;
   $('folha').hidden = false;
   requestAnimationFrame(() => $('folha').classList.add('on'));
 }
 function fecharFolha() {
   fecharMiniMapa();
+  VER = null;
   $('folha').classList.remove('on');
   setTimeout(() => { $('folha').hidden = true; }, 220);
 }
@@ -1409,11 +1482,12 @@ function mudouEntidade(sel) {
   pintarMiniMapa(true);
 }
 
-// O mapa pequeno da folha: mostra o sítio do item e, com um toque, escolhe outro.
+// O mapa pequeno da folha: mostra o sítio do item e, a editar, um toque
+// escolhe outro (a ver, só mostra).
 let FM = null;
-async function iniciarMiniMapa(it) {
+async function iniciarMiniMapa(it, soVer) {
   fecharMiniMapa();
-  const meu = FM = { it, custom: it.lat != null && it.lng != null ? [it.lat, it.lng] : null, map: null, mk: null };
+  const meu = FM = { it, soVer: !!soVer, custom: !soVer && it.lat != null && it.lng != null ? [it.lat, it.lng] : null, map: null, mk: null };
   try { await garantirLeaflet(); } catch (e) {
     if ($('f-mapa')) $('f-mapa').innerHTML = '<small class="mu">O mapa precisa de rede da primeira vez.</small>';
     return;
@@ -1422,12 +1496,13 @@ async function iniciarMiniMapa(it) {
   const m = L.map('f-mapa', { zoomControl: false, attributionControl: false, minZoom: 14 });
   camadaMosaicos().addTo(m);
   FM.map = m;
-  m.on('click', (ev) => { FM.custom = [+ev.latlng.lat.toFixed(6), +ev.latlng.lng.toFixed(6)]; pintarMiniMapa(false); });
+  if (!soVer) m.on('click', (ev) => { FM.custom = [+ev.latlng.lat.toFixed(6), +ev.latlng.lng.toFixed(6)]; pintarMiniMapa(false); });
   pintarMiniMapa(true);
   setTimeout(() => { if (FM === meu && FM.map) FM.map.invalidateSize(); }, 260);   // depois da animação da folha
 }
 function sitioDaFolha() {
   if (!FM) return null;
+  if (FM.soVer) return posDe(FM.it);
   if (FM.custom) return { p: FM.custom, nome: 'escolhido por ti' };
   const parque = $('f-parque')?.value || null;
   return posDe(Object.assign({}, FM.it, {
@@ -1443,6 +1518,7 @@ function pintarMiniMapa(centrar) {
     else FM.mk.setLatLng(s.p);
   } else if (FM.mk) { FM.mk.remove(); FM.mk = null; }
   if (centrar) { if (s) FM.map.setView(s.p, 17); else FM.map.fitBounds(RESORT); }
+  if (FM.soVer || !$('f-mapa-tx')) return;
   $('f-mapa-tx').textContent = FM.custom ? 'Sítio escolhido por ti.'
     : s ? `${s.nome}. Toca no mapa para mudar.` : 'Sem sítio. Toca no mapa para escolher.';
   $('f-mapa-x').hidden = !FM.custom;
@@ -1452,7 +1528,141 @@ function fecharMiniMapa() {
   if (FM && FM.map) FM.map.remove();
   FM = null;
 }
+
+// Tocar num item: ver; um novo: o formulário.
 function abrirItem(id, dia) {
+  if (id) verItem(id); else editarItem(null, dia);
+}
+function verItem(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) { fecharFolha(); return; }
+  const a = agoraEm(TZ), eHoje = it.dia === a.data;
+  const est = estadoDe(it, a);
+  const [ic, tipoNome] = TIPOS[it.tipo] || TIPOS.outro;
+  const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
+  const f0 = it.entidade_id ? favDe(it.entidade_id) : '';
+  const fav = f0 && !it.titulo.includes(f0) ? ' ' + f0 : '';
+  const ps = posDe(it);
+  let h = `<div class="ia-cab ver-cab"><h3>${ic} ${esc(it.titulo)}${fav}</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharFolha()">✕</button></div>`;
+  h += `<p class="ver-quando"><b>${esc(diaLongo(it.dia))}${it.hora ? ' · ' + h0(hhmm(it.hora)) : ''}${it.fim ? '–' + h0(hhmm(it.fim)) : ''}</b>`
+    + `${it.fuso === 'Europe/Lisbon' ? ' <small>(hora de Lisboa)</small>' : ''}</p>`;
+  h += `<p class="mu ver-onde">${esc(tipoNome)}${it.parque && LOCAIS[it.parque] ? ' · ' + esc(LOCAIS[it.parque]) : ''}</p>`;
+
+  // O estado: feito (à mão ou pela hora), não fizemos, a decorrer, daqui a…
+  const falta = it.hora && eHoje ? minParis(it) - a.min : null;
+  const estTxt = {
+    feito: `✓ Feito ${it.feito_em ? feitoTxt(it, a.data) : ''}`.trim(),
+    passou: '✓ Já passou — conta como feito',
+    nao: '✗ Não fizemos',
+    agora: '▶ A decorrer agora',
+    futuro: falta != null && falta <= 180
+      ? `Daqui a ${falta < 60 ? falta + ' min' : Math.floor(falta / 60) + ' h' + (falta % 60 ? ' ' + (falta % 60) + ' min' : '')}` : '',
+  }[est];
+  if (estTxt) h += `<div class="ver-est e-${est}">${estTxt}</div>`;
+  if (it.nota) h += `<p class="ver-nota">${esc(it.nota)}</p>`;
+
+  // A atração ou o espetáculo oficial: agora, a fila habitual a essa hora,
+  // as sessões e o horário desse dia.
+  const linhas = [];
+  if (e) linhas.push(`🔗 <b>${esc(e.name)}</b> <small class="mu">(${PARQUES[e.parque]?.curto || ''})</small>`);
+  if (e && e.entityType === 'ATTRACTION' && (eHoje || e.status === 'REFURBISHMENT')) {
+    const w = e.queue?.STANDBY?.waitTime;
+    linhas.push(`Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de fila' : 'a funcionar')
+      : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: '🚧 em obras' }[e.status] || e.status || '?')}</b>`);
+  }
+  if (e && e.entityType === 'ATTRACTION' && it.hora && ePorFazer(it, a)) {
+    const t = esperaTipica(e.id, hm2min(it.hora));
+    if (t != null) linhas.push(`⏱ Às ${h0(hhmm(it.hora))} costuma ter ~${t} min de fila`);
+  }
+  const hh = it.entidade_id && it.tipo !== 'reserva' ? HORAS.m[it.entidade_id]?.[it.dia] : null;
+  let ses = hh?.s || [];
+  if (eHoje && e && it.tipo !== 'reserva') { const v = sessoesHoje(e); if (v.length) ses = v; }
+  if (ses.length) {
+    linhas.push(`🎭 Sessões: ${ses.map((t) => `<i class="${t === hhmm(it.hora) ? 'esta' : ''}${eHoje && hm2min(t) < a.min ? ' passou' : ''}">${h0(t)}</i>`).join(' · ')}`);
+  }
+  if (hh && hh.a && hh.f) linhas.push(`🕘 Aberta ${h0(hh.a)}–${h0(hh.f)}`);
+  if (e && e.entityType === 'ATTRACTION' && esperaResumo(e.id)) linhas.push(`<span class="mu">⏱ ${esperaResumo(e.id)}</span>`);
+  if (it.entidade_id && CRIANCA[it.entidade_id]) linhas.push(`👧 ${esc(CRIANCA[it.entidade_id])}`);
+  if (it.lembrar_min != null && ePorFazer(it, a)) linhas.push(`🔔 Lembrete ${it.lembrar_min ? it.lembrar_min + ' min antes' : 'na hora'}`);
+  if (linhas.length) h += `<div class="ver-info">${linhas.map((l) => `<p>${l}</p>`).join('')}</div>`;
+  // A hora não bate com o horário oficial: o mesmo aviso (e botão) do cartão.
+  const ac = horariosItem(it, eHoje);
+  if (ac.includes('horas fora')) h += `<div class="ver-acertar">${ac}</div>`;
+
+  // Sem ligação oficial: sem estado ao vivo, sem horários, sem avisos.
+  if (porLigar(it)) {
+    const sug = sugerirEntidade(it);
+    h += `<div class="ver-ligar"><b>🔗 Não está ligado a nada oficial</b>
+      <small>Sem estado ao vivo, sem os horários do dia e sem os avisos da vigia.</small>
+      ${sug ? `<button type="button" class="btn-pri" onclick="ligarEntidade(${it.id},'${sug.id}')">Ligar a «${esc(sug.name)}»</button>` : ''}
+      <button type="button" class="lnk" onclick="editarItem(${it.id})">${sug ? 'Não é esse? Escolher na lista' : 'Escolher na lista'} ›</button></div>`;
+  }
+
+  // Onde: o mapa pequeno e o caminho a pé no Google Maps.
+  if (ps) {
+    const g = GEO.pos || VGEO.pos;
+    const dist = g && metros(g, ps.p) < 3000 ? ` · ${aPeTxt(metros(g, ps.p))} desde onde estás` : '';
+    h += `<div class="campo"><label>📍 Onde</label><div id="f-mapa" class="mini-mapa"></div>
+      <small class="mu ver-sitio">${esc(ps.nome || '')}${dist}</small>${btnGmaps(ps.p)}</div>`;
+  }
+
+  const bts = [];
+  if (est === 'futuro' || est === 'agora') bts.push(`<button type="button" class="btn-sec" onclick="marcarFeito(${it.id}, true, true)">✓ Já fizemos</button>`);
+  else if (est === 'feito' || est === 'passou') bts.push(`<button type="button" class="btn-sec btn-nao" onclick="abrirNaoFeito(${it.id})">✗ Não fizemos</button>`);
+  else {
+    bts.push(`<button type="button" class="btn-sec" onclick="abrirNaoFeito(${it.id})">${encDisponivel() ? '✨ Voltar a encaixar' : '📝 Nota'}</button>`);
+    bts.push(`<button type="button" class="btn-sec" onclick="marcarFeito(${it.id}, true, true)">✓ Afinal fizemos</button>`);
+  }
+  bts.push(`<button type="button" class="btn-pri" onclick="editarItem(${it.id})">✏️ Editar</button>`);
+  h += `<div class="botoes ver-bts">${bts.join('')}</div>`;
+  if (it.atualizado_por) h += `<p class="mu pequeno">Última alteração: ${esc(it.atualizado_por)} · ${esc(quandoTxt(it.atualizado_em))}</p>`;
+  abrirFolha(h);
+  VER = id;
+  if (ps) iniciarMiniMapa(it, true);
+}
+
+// A atração ou espetáculo com o nome mais parecido (do mesmo parque, se o
+// item o diz): "Let's Sing Christmas! 🎄" ↔ "Let’s Sing Christmas!".
+const nomeNorm = (t) => semAcento(t).replace(/[’'`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function sugerirEntidade(it) {
+  const alvo = nomeNorm(it.titulo);
+  if (!alvo) return null;
+  const pal = new Set(alvo.split(' ').filter((w) => w.length > 2));
+  let melhor = null, nota = 0;
+  for (const c of ['dlp', 'daw']) {
+    if ((it.parque === 'dlp' || it.parque === 'daw') && c !== it.parque) continue;
+    for (const x of LIVE[c] || []) {
+      if (/^Reserved/i.test(x.name) || !['ATTRACTION', 'SHOW'].includes(x.entityType)) continue;
+      const n = nomeNorm(x.name);
+      if (n.length < 4) continue;
+      let v;
+      if (alvo.includes(n) || n.includes(alvo)) v = 1;
+      else {
+        const pn = n.split(' ').filter((w) => w.length > 2);
+        v = pn.length ? pn.filter((w) => pal.has(w)).length / Math.max(pn.length, pal.size) : 0;
+      }
+      if (v > nota) { nota = v; melhor = { id: x.id, name: x.name, parque: c }; }
+    }
+  }
+  return nota >= 0.5 ? melhor : null;
+}
+async function ligarEntidade(id, entId) {
+  const e = ENT.get(entId);
+  if (!e) return;
+  const d = { entidade_id: entId, parque: e.parque };
+  try {
+    const r = await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=representation' });
+    const k = PLANO.findIndex((x) => x.id === id);
+    if (k >= 0) PLANO[k] = (r && r[0]) || Object.assign({}, PLANO[k], d);
+    lsSet('dl_plano', PLANO);
+    toast(`🔗 Ligado a ${e.name} ✓`);
+    renderAtual(); verItem(id);
+    // Os horários desse dia: o id é novo, busca-se já.
+    carregarHoras().then((ok) => { if (ok && VER === id && !$('folha').hidden) verItem(id); renderAtual(); }, () => { });
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+
+function editarItem(id, dia) {
   const it = id ? PLANO.find((x) => x.id === id)
     : { dia: dia || DIA || DIAS[0], hora: '', fuso: TZ, titulo: '', tipo: 'atracao', parque: '', entidade_id: '', nota: '', lembrar_min: null };
   if (!it) return;
@@ -1479,7 +1689,7 @@ function abrirItem(id, dia) {
       `<option value="${v ?? ''}"${(it.lembrar_min ?? null) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="campo"><label>Nota</label><textarea id="f-nota" rows="3">${esc(it.nota || '')}</textarea></div>
     <div class="botoes">${id ? `<button type="button" class="btn-apagar" onclick="apagarItem(${id})">Apagar</button>` : ''}
-      <button type="button" class="btn-sec" onclick="fecharFolha()">Cancelar</button>
+      <button type="button" class="btn-sec" onclick="${id ? `verItem(${id})` : 'fecharFolha()'}">Cancelar</button>
       <button type="button" class="btn-pri" onclick="guardarItem(${id || 'null'})">Guardar</button></div>
     ${id && it.atualizado_por ? `<p class="mu pequeno">Última alteração: ${esc(it.atualizado_por)} · ${esc(quandoTxt(it.atualizado_em))}</p>` : ''}`);
   iniciarMiniMapa(it);
@@ -1497,6 +1707,9 @@ async function guardarItem(id) {
     lembrar_min: lem === '' ? null : Number(lem), nota: $('f-nota').value.trim() || null,
     lat: FM && FM.custom ? FM.custom[0] : null, lng: FM && FM.custom ? FM.custom[1] : null,
   };
+  // Um "não fizemos" que muda de dia ou de hora volta ao plano.
+  const antes = id ? PLANO.find((x) => x.id === id) : null;
+  if (antes && antes.nao_feito && (d.dia !== antes.dia || (d.hora || '') !== hhmm(antes.hora))) d.nao_feito = false;
   try {
     if (id) {
       const r = await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=representation' });
@@ -1507,7 +1720,9 @@ async function guardarItem(id) {
       PLANO.push(r[0]);
     }
     ordenarPlano(); lsSet('dl_plano', PLANO);
-    DIA = d.dia; fecharFolha(); renderAtual(); toast('Guardado ✓');
+    DIA = d.dia; renderAtual(); toast('Guardado ✓');
+    if (id) verItem(id); else fecharFolha();
+    if (d.entidade_id) carregarHoras().then((ok) => { if (ok) redesenhar(); }, () => { });
   } catch (e) { toast('Não gravou: ' + e.message, 1); }
 }
 async function apagarItem(id) {
@@ -1517,6 +1732,76 @@ async function apagarItem(id) {
     PLANO = PLANO.filter((x) => x.id !== id); lsSet('dl_plano', PLANO);
     fecharFolha(); renderAtual();
   } catch (e) { toast('Não apagou: ' + e.message, 1); }
+}
+
+// "Não fizemos": o porquê (fica na nota) e o que fazer — a IA procura onde o
+// voltar a encaixar (numa atração ou espetáculo, o "Onde encaixar?" nos dias
+// que faltam; no resto, a folha "Rever o plano" já com o pedido escrito), ou
+// descarta-se: fica riscado no plano, com a nota. Grava-se `nao_feito` (e
+// deixa de contar como feito) só quando se escolhe uma das duas.
+const encaixavel = (it, e) => !!e && (e.entityType === 'ATTRACTION' || e.entityType === 'SHOW') && it.tipo !== 'reserva';
+function abrirNaoFeito(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return;
+  const ja = !!it.nao_feito;
+  const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
+  const enc = encaixavel(it, e);
+  const ia = encDisponivel();
+  abrirFolha(`<div class="ia-cab"><h3>${ja ? '✗ Não fizemos' : 'Não fizeram?'}</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharFolha()">✕</button></div>
+    <p class="nf-tit"><b>${esc(it.titulo)}</b><small>${esc(diaCurto(it.dia))}${it.hora ? ' · ' + h0(hhmm(it.hora)) : ''}</small></p>
+    <div class="campo"><label>${ja ? 'Nota' : 'Porquê? (opcional, fica na nota)'}</label>
+      <textarea id="nf-nota" rows="2" maxlength="300" placeholder="Ex.: fila de 90 min; ela adormeceu…">${ja ? esc(it.nota || '') : ''}</textarea></div>
+    <div class="nf-ops">
+      ${ia ? `<button type="button" id="nf-ia" class="nf-op ia" onclick="naoFeitoIA(${id})"${enc && ENC.a_pedir ? ' disabled' : ''}>
+        <b>✨ Encaixar noutra altura</b><small>${enc ? 'A IA procura dia e hora nos dias que faltam: o plano, as filas habituais e a chuva.'
+          : 'Abre a IA já com o pedido escrito: só corre quando pedires.'}</small></button>` : ''}
+      ${ja ? `<button type="button" class="nf-op" onclick="naoFeitoGuardar(${id})"><b>💾 Guardar a nota</b><small>Continua riscado no plano.</small></button>
+        <button type="button" class="nf-op" onclick="marcarFeito(${id}, true, true)"><b>✓ Afinal fizemos</b><small>Volta a contar como feito.</small></button>`
+      : `<button type="button" class="nf-op" onclick="naoFeitoGuardar(${id})"><b>🗑️ Descartar</b><small>Sai do plano: fica riscado, com a nota, para se saber.</small></button>`}
+    </div>
+    ${enc ? `<div id="enc-res" data-id="${esc(it.entidade_id)}" data-item="${id}">${encHtml(it.entidade_id, id)}</div>` : ''}
+    <div class="botoes"><button type="button" class="btn-sec" onclick="verItem(${id})">‹ Voltar</button></div>`);
+}
+// A nota: na primeira vez, o porquê à frente da que já lá estava.
+function notaNaoFeito(it) {
+  const t = ($('nf-nota')?.value || '').trim();
+  if (it.nao_feito) return t || null;
+  return t ? (it.nota ? `${t} · ${it.nota}` : t) : (it.nota || null);
+}
+async function gravarNaoFeito(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return false;
+  const d = { nao_feito: true, feito: false, feito_em: null, nota: notaNaoFeito(it) };
+  try {
+    await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=minimal' });
+    Object.assign(it, d); lsSet('dl_plano', PLANO); renderAtual();
+    return true;
+  } catch (e) { toast('Não gravou: ' + (e instanceof TypeError ? 'sem rede' : e.message), 1); return false; }
+}
+async function naoFeitoGuardar(id) {
+  const ja = !!PLANO.find((x) => x.id === id)?.nao_feito;
+  if (!(await gravarNaoFeito(id))) return;
+  toast(ja ? 'Nota guardada ✓' : 'Descartado: fica riscado no plano ✓');
+  fecharFolha();
+}
+async function naoFeitoIA(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return;
+  const porque = ($('nf-nota')?.value || '').trim();
+  const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
+  if (encaixavel(it, e) && ENC.a_pedir) { toast('A IA ainda está a responder ao pedido anterior.'); return; }
+  if (!(await gravarNaoFeito(id))) return;
+  if (encaixavel(it, e)) abrirNaoFeito(id);     // já como "não fizemos" (a nota, "afinal fizemos")
+  const quando = `${diaCurto(it.dia).toLowerCase()}${it.hora ? ' às ' + h0(hhmm(it.hora)) : ''}`;
+  if (encaixavel(it, e)) {
+    encPedir(e.id, id, `Não chegámos a fazer isto (estava no plano ${quando}${porque ? '; ' + porque : ''}). Queremos voltar a encaixá-lo.`);
+    return;
+  }
+  const hoje = agoraEm(TZ).data;
+  const dia = DIAS.find((d) => d >= hoje);
+  if (!dia) return;
+  abrirIA({ dia, atalho: 'livre',
+    txt: `Não chegámos a fazer «${it.titulo}» (estava ${quando}${porque ? '; ' + porque : ''}). Dá para o encaixar ${dia === it.dia ? 'mais logo' : 'hoje'}?` });
 }
 
 /* ── ASSISTENTE IA (disney-ia) ───────────────────────────────────────────
@@ -1554,7 +1839,7 @@ function abrirIA(sug) {
   IA.doAviso = !!sug;
   // O dia é o que está aberto no Plano; as propostas por decidir de outro dia
   // ficam até se decidirem (ou se escolher outro dia aqui).
-  const alvo = TAB === 'dia' && DIA ? DIA : (IA.dia || diaPorDefeito());
+  const alvo = sug ? sug.dia : TAB === 'dia' && DIA ? DIA : (IA.dia || diaPorDefeito());
   const pendentes = IA.res && (IA.res.propostas || []).some((_, i) => !IA.estado[i]);
   if (IA.dia !== alvo && !pendentes && !IA.a_pedir) { IA.dia = alvo; IA.res = null; IA.estado = {}; }
   abrirFolha(`<div class="ia-cab"><h3>✨ Rever o plano</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharFolha()">✕</button></div>
@@ -1733,6 +2018,7 @@ async function iaGravar(p) {
     if (p.hora) {
       d.hora = p.hora;
       if (it.fim && it.hora) d.fim = somarMin(hhmm(it.fim), hm2min(p.hora) - hm2min(it.hora));
+      if (it.nao_feito) d.nao_feito = false;      // um "não fizemos" que volta ao plano
     }
     if (p.acao === 'trocar') {
       Object.assign(d, { titulo: p.titulo, tipo: p.tipo || it.tipo, parque: p.parque || it.parque, entidade_id: p.entidade_id || null });
@@ -1777,18 +2063,21 @@ async function iaAceitarTodas() {
    com o plano, os horários dela, as filas habituais e a chuva. Só corre no
    toque; "＋ Pôr aqui" junta-a ao plano (e muda os minutos que a opção
    disser noutros itens desse dia). */
-const ENC = { id: null, a_pedir: false, res: null, estado: {} };
+// item: o "não fizemos" a voltar a encaixar (então "Passar para aqui" muda-o
+// de dia e hora, em vez de juntar outro); pedido: o que vai para a IA.
+const ENC = { id: null, item: null, a_pedir: false, res: null, estado: {} };
 const encDisponivel = () => DIAS.some((d) => d >= agoraEm(TZ).data);
-async function encPedir(id) {
+async function encPedir(id, item, pedido) {
   const e = ENT.get(id);
   if (!e || ENC.a_pedir) return;
-  Object.assign(ENC, { id, a_pedir: true, res: null, estado: {} });
+  Object.assign(ENC, { id, item: item || null, a_pedir: true, res: null, estado: {} });
   encRepintar();
   try {
     const hoje = agoraEm(TZ).data;
     const corpo = {
       modo: 'encaixar', motor: IA_MOTOR,
       entidade: { id, nome: e.name, tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque },
+      ...(pedido ? { pedido: pedido.slice(0, 1500) } : {}),
       ...(await iaBase(DIAS.filter((d) => d >= hoje), hoje)),
     };
     const r = await sbFetch(FN_IA, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify(corpo) });
@@ -1802,10 +2091,12 @@ async function encPedir(id) {
   } finally {
     if (ENC.id === id) ENC.a_pedir = false;
   }
-  if (!encRepintar() && ENC.res && !ENC.res.erro) toast('✨ A IA já sabe onde encaixar: abre a atração outra vez.');
+  if (!encRepintar() && ENC.res && !ENC.res.erro) {
+    toast(ENC.item ? '✨ A IA já sabe onde encaixar: abre o item e toca em ✨ Voltar a encaixar.' : '✨ A IA já sabe onde encaixar: abre a atração outra vez.');
+  }
 }
-function encHtml(id) {
-  if (ENC.id !== id) return '';
+function encHtml(id, item) {
+  if (ENC.id !== id || (ENC.item || null) !== (item || null)) return '';
   if (ENC.a_pedir) return `<p class="mu pequeno ia-espera"><i class="ia-roda"></i> A ver os dias que faltam, as filas habituais e a chuva com o ${esc(IA_MOTORES[IA_MOTOR])}… (5–15 s)</p>`;
   const r = ENC.res;
   if (!r) return '';
@@ -1818,7 +2109,7 @@ function encHtml(id) {
   h += ops.map((o, i) => {
     const st = ENC.estado[i];
     const bt = st === 'ok' ? '<span class="ia-st ok">✓ No plano</span>' : st === 'a' ? '<span class="ia-st">A gravar…</span>'
-      : posta ? '' : `<button type="button" class="btn-pri" onclick="encPor(${i})">＋ Pôr aqui</button>`;
+      : posta ? '' : `<button type="button" class="btn-pri" onclick="encPor(${i})">${ENC.item ? '↪ Passar para aqui' : '＋ Pôr aqui'}</button>`;
     const aj = (o.ajustes || []).map((a) => `<li>🕐 ${esc(a.antes.titulo)}: ${a.antes.hora ? h0(a.antes.hora) : '—'} → <b>${h0(a.hora)}</b></li>`).join('');
     return `<div class="ia-prop enc-op${st ? ' ' + st : ''}">
       <div class="ia-prop-corpo"><b>${esc(diaCurto(o.dia))} · ${h0(o.hora)}</b></div>
@@ -1831,10 +2122,11 @@ function encHtml(id) {
 }
 // Repinta as opções se a folha desta atração estiver aberta; diz se estava.
 function encRepintar() {
-  const el = $('enc-res'), b = $('enc-pedir');
-  if ($('folha').hidden || !el || el.dataset.id !== ENC.id) return false;
-  el.innerHTML = encHtml(ENC.id);
+  const el = $('enc-res'), b = $('enc-pedir'), nb = $('nf-ia');
+  if ($('folha').hidden || !el || el.dataset.id !== ENC.id || (Number(el.dataset.item) || null) !== (ENC.item || null)) return false;
+  el.innerHTML = encHtml(ENC.id, ENC.item);
   if (b) { b.disabled = ENC.a_pedir; b.textContent = ENC.res && !ENC.a_pedir ? '✨ Pedir outra vez' : '✨ Onde encaixar?'; }
+  if (nb) nb.disabled = ENC.a_pedir;
   return true;
 }
 async function encPor(i) {
@@ -1844,16 +2136,27 @@ async function encPor(i) {
   try {
     for (const a of o.ajustes || []) {
       const it = PLANO.find((x) => x.id === a.item_id);
-      if (!it || it.feito) continue;
+      if (!it || !ePorFazer(it)) continue;
       const d = { hora: a.hora };
       if (it.fim && it.hora) d.fim = somarMin(hhmm(it.fim), hm2min(a.hora) - hm2min(it.hora));
       const rr = await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=representation' });
       const k = PLANO.findIndex((x) => x.id === it.id);
       if (k >= 0) PLANO[k] = (rr && rr[0]) || Object.assign({}, it, d);
     }
-    const novo = await sbReq('POST', 'plano', { dia: o.dia, hora: o.hora, fuso: TZ, titulo: ent.nome, tipo: ent.tipo,
-      parque: ent.parque, entidade_id: ent.id, nota: o.motivo ? '✨ ' + o.motivo : null }, { Prefer: 'return=representation' });
-    if (novo && novo[0]) PLANO.push(novo[0]);
+    const nota = o.motivo ? '✨ ' + o.motivo : null;
+    const velho = ENC.item ? PLANO.find((x) => x.id === ENC.item) : null;
+    if (ENC.item && !velho) throw new Error('esse item já não está no plano');
+    if (velho) {
+      // O "não fizemos" muda de dia e hora e volta a estar por fazer.
+      const d = { dia: o.dia, hora: o.hora, fim: null, fuso: TZ, feito: false, feito_em: null, nao_feito: false, nota: nota || velho.nota };
+      const rr = await sbReq('PATCH', `plano?id=eq.${velho.id}`, d, { Prefer: 'return=representation' });
+      const k = PLANO.findIndex((x) => x.id === velho.id);
+      if (k >= 0) PLANO[k] = (rr && rr[0]) || Object.assign({}, velho, d);
+    } else {
+      const novo = await sbReq('POST', 'plano', { dia: o.dia, hora: o.hora, fuso: TZ, titulo: ent.nome, tipo: ent.tipo,
+        parque: ent.parque, entidade_id: ent.id, nota }, { Prefer: 'return=representation' });
+      if (novo && novo[0]) PLANO.push(novo[0]);
+    }
     ENC.estado[i] = 'ok';
     ordenarPlano(); lsSet('dl_plano', PLANO);
     toast(`✓ ${ent.nome} · ${diaCurto(o.dia)} às ${h0(o.hora)}`);

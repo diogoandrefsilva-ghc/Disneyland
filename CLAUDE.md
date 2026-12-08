@@ -17,11 +17,12 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
   `page-sem-acesso`), e a app com 5 separadores (`s-dia` Plano, `s-vivo` Ao
   vivo, `s-atr` Atrações, `s-avisos` Avisos, `s-mais` Mais) e a folha
-  `#folha` (editar item, ver atração).
+  `#folha` (ver e editar um item, "não fizemos", ver atração).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · ASSISTENTE IA ·
+  ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
 - `sw.js` — service worker: rede primeiro para html/js/css, cache para o
@@ -53,9 +54,21 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
   `parque` (`dlp`/`daw`/`hotel`/`aeroporto`), `entidade_id` (id da
   api.themeparks.wiki: é o que dá o estado ao vivo e os avisos),
   `lembrar_min` (lembrete push X min antes), `feito` e `feito_em` (quando
-  se marcou; nulo ao desmarcar).
+  se marcou À MÃO; nulo ao desmarcar), `nao_feito` ("não fizemos").
   `lat`/`lng`: o sítio no mapa quando escolhido à mão (senão vem da
   atração ligada).
+- **Feito pela hora** (não se grava): `estadoDe(it)` em DADOS dá `nao` (disseram
+  "não fizemos") › `feito` (marcado à mão) › `passou` / `agora` / `futuro`
+  (pela hora de Paris; o fim é o `fim`, senão o início do item seguinte, até
+  `DUR[tipo]`). `eFeito` = feito ou passou; `ePorFazer` = agora ou futuro: é o
+  que a vigia, o mapa, os avisos e as pastilhas usam. O ✓ do cartão
+  (`toqueCheck`) marca à mão o que ainda não passou; num item que passou abre
+  "Não fizemos". A `disney-ia` tem a mesma regra (`feitoEf`, meia hora depois
+  de começar).
+- Itens de atração/espetáculo/personagem sem `entidade_id` têm a pastilha
+  "🔗 por ligar"; a folha do item sugere a ligação (`sugerirEntidade`, pelo
+  nome no `/live`) ou deixa escolher na lista (`ligarEntidade`). As sugestões
+  de almoço (Pizzeria Bella Notte, Stark Factory…) ficam sem ligar de propósito.
 - `disney.avisos` — histórico do que a vigia mandou; `chave` UNIQUE impede
   o mesmo aviso duas vezes.
 - `disney.estado` — memória da vigia (`vigia`) e a última volta (`ultima`).
@@ -128,6 +141,14 @@ sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
   com a atração aberta, espetáculos só às sessões (acerta até 10 min), nada
   em cima de um fixo nem à mesma hora de outro item por fazer. "＋ Pôr aqui"
   (`encPor`) grava os ajustes e o item novo (nota "✨ motivo").
+- **Não fizemos** (`abrirNaoFeito`): num item que passou (ou na folha, "✗ Não
+  fizemos"), uma nota opcional (o porquê, à frente da nota do item) e três
+  saídas: "✨ Encaixar noutra altura" (atração/espetáculo ligado: o encaixar
+  com `item` = esse id e o porquê no `pedido`; "↪ Passar para aqui" MOVE o
+  item em vez de criar outro), a folha Rever com o texto preenchido (o resto)
+  ou "🗑️ Descartar" (fica no plano riscado, `nao_feito`, com a nota). Mudar a
+  hora (à mão, pela IA ou pelo encaixar) tira o `nao_feito`. A função vê
+  `nao_feito` no contexto e pode propor passá-lo para mais tarde.
 - Dois motores à escolha (na folha ou em Mais; `dl_ia_motor`): Gemini Flash
   (`GEMINI_API_KEY`; mesma escolha de modelo do PlanoFerias) ou Claude Haiku
   (`ANTHROPIC_API_KEY`; structured outputs). Secrets partilhados.
@@ -150,11 +171,23 @@ mão, em CONFIG: são aproximados) → `location` da atração/restaurante em
 ponto genérico 48.86872, 2.781826 ignora-se) → o hotel. Os itens `reserva`
 (fila virtual na app oficial) não vão ao mapa. Os marcadores juntam-se
 quando ficariam a menos de 30 px ao zoom atual e separam-se ao aproximar.
-Na folha do item há um mapa pequeno para escolher/acertar o sítio.
+Na folha do item há um mapa pequeno (só a ver; em ✏️ Editar, para
+escolher/acertar o sítio). O `SITIOS` também tem o Videopolis (Let's Sing).
+**Ir a pé**: `gmapsAPe(p)`/`btnGmaps(p)` abrem o Google Maps com o caminho a
+pé até ao sítio (`/maps/dir/?api=1&destination=lat,lng&travelmode=walking`):
+na folha do item, na folha da atração e no balão do mapa.
+
+## A folha do item
+Tocar num item abre-o em modo de consulta (`verItem`): quando e onde, o
+estado, a nota, a atração ligada (espera agora e a habitual, sessões,
+horário), o mapa e "🚶 Ir a pé", e os botões ✓ Já fizemos / ✗ Não fizemos
+(ou ✨ Voltar a encaixar / ✓ Afinal fizemos) e ✏️ Editar (`editarItem`, o
+formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário.
 
 ## Horários e distâncias
 - O cartão do Plano é curto de propósito (`cartaoItem`): a nota numa só linha
-  (escondida quando feito), o parque só quando muda em relação ao item de
+  (escondida quando feito), "▶ agora" no item que está a decorrer, "✗ não
+  fizemos" riscado, o parque só quando muda em relação ao item de
   antes, o lembrete como "🔔 N min" e, nas atrações, UMA pastilha de estado
   (`pillsVivo`: 🚧 em obras › 🟠 parada › ⚪ fechada › "🟢 N min de fila agora"
   › "⏱ ~N min de fila", a habitual). As notas do plano são curtas: o detalhe
@@ -193,4 +226,5 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
-também `CACHE_NAME` em `sw.js` quando se muda o que está em cache.
+também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
+build 12, `disneyland-v12`).

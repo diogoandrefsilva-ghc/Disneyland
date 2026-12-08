@@ -13,8 +13,8 @@
 -- Revisto a 08/12 com os planos do Diogo e da Margarida: sem pausas no hotel;
 -- Frozen duas vezes (sexta à tarde e sábado, mais o Frozen Ever After em Extra
 -- Magic no domingo); o desfile no sábado (o dia com melhor previsão); na
--- quinta, que chove, o Let's Sing Christmas! e o PhilharMagic (sem
--- entidade_id: liga-se na app, na folha do item).
+-- quinta, que chove, o Let's Sing Christmas! (Videopolis) e o PhilharMagic
+-- (sessões de meia em meia hora: 16:30).
 --
 -- Horários dos parques (api.themeparks.wiki, lidos a 08/12/2026):
 --   qui 10/12  Disneyland Park 9–22 · Adventure World 9–22 · Extra Magic 8–9
@@ -41,8 +41,8 @@ INSERT INTO disney.plano (dia, hora, fim, fuso, titulo, tipo, parque, entidade_i
 ('2026-12-10','13:45',NULL,'Europe/Paris','Hotel Cheyenne · check-in','hotel','hotel',NULL,'Quarto pronto às 15h: se ainda não estiver, deixar as malas e seguir.',NULL,6,NULL,NULL),
 ('2026-12-10','14:15',NULL,'Europe/Paris','Almoço leve','refeicao',NULL,NULL,'Fora da meia pensão.',NULL,7,NULL,NULL),
 ('2026-12-10','15:00',NULL,'Europe/Paris','Disneyland Park · Main Street de Natal 🎄','passeio','dlp',NULL,'Fotografias no castelo.',NULL,8,48.87180,2.77810),
-('2026-12-10','15:45',NULL,'Europe/Paris','Let''s Sing Christmas! 🎄','espetaculo','dlp',NULL,'Sessão indicativa: toca ✎ e liga ao espetáculo para ver as horas.',15,9,NULL,NULL),
-('2026-12-10','16:25',NULL,'Europe/Paris','Mickey''s PhilharMagic','atracao','dlp',NULL,'Interior (Discoveryland). Toca ✎ e liga à atração.',NULL,10,NULL,NULL),
+('2026-12-10','15:45',NULL,'Europe/Paris','Let''s Sing Christmas! 🎄','espetaculo','dlp','00e5085b-f054-4d69-ade7-b38aa0fd1baa','No Videopolis (Discoveryland), coberto.',15,9,NULL,NULL),
+('2026-12-10','16:30',NULL,'Europe/Paris','Mickey''s PhilharMagic','atracao','dlp','a970c245-4924-48bd-bced-efc14850b116','Interior (Discoveryland).',NULL,10,NULL,NULL),
 ('2026-12-10','17:05',NULL,'Europe/Paris','"it''s a small world"','atracao','dlp','ce87a0fe-c644-475e-abb6-9727e05cebff','Interior — boa se chover.',NULL,11,NULL,NULL),
 ('2026-12-10','17:45',NULL,'Europe/Paris','Dumbo + Le Carrousel de Lancelot','atracao','dlp','46406e4a-4a02-4d30-89bc-ef1ed63c1ff9','Exteriores: só se não chover.',NULL,12,NULL,NULL),
 ('2026-12-10','18:20',NULL,'Europe/Paris','Castelo iluminado 🏰 e ir para Adventureland','passeio','dlp',NULL,'O Agrabah Café é em Adventureland, a 5 min do castelo.',NULL,13,48.87265,2.77670),

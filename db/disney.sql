@@ -121,8 +121,12 @@ CREATE INDEX IF NOT EXISTS plano_dia_idx ON disney.plano (dia, hora);
 -- O sítio no mapa, quando é escolhido à mão (senão vem da atração ligada).
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lat double precision;
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lng double precision;
--- Quando ficou feito (a app grava ao marcar; nulo ao desmarcar).
+-- Quando ficou feito à mão (a app grava ao marcar; nulo ao desmarcar).
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS feito_em timestamptz;
+-- "Não fizemos": o que ficou para trás conta como feito (a app decide pela
+-- hora, sem gravar); este é o "afinal não" — fica riscado, com a nota do
+-- porquê, até se voltar a encaixar (ao mudar de hora volta a false).
+ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS nao_feito boolean NOT NULL DEFAULT false;
 
 CREATE OR REPLACE FUNCTION disney.plano_carimbo()
   RETURNS trigger LANGUAGE plpgsql

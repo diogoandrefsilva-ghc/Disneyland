@@ -187,6 +187,7 @@ async function pessoaAutorizada(tok: string): Promise<string | null> {
 type Item = {
   id: number; dia: string; hora: string | null; fim: string | null; fuso: string; titulo: string;
   tipo: string; parque: string | null; entidade_id: string | null; nota: string | null; feito: boolean;
+  nao_feito?: boolean;
 };
 type Live = {
   id: string; name: string; entityType: string; status?: string; parkId?: string;
@@ -202,6 +203,16 @@ function eFixo(it: Item): boolean {
   if (it.entidade_id && RESTAURANTES_FIXOS.has(it.entidade_id)) return true;
   if (it.tipo === "transporte" && /orly|aeroporto|cdg|roissy/i.test(it.titulo)) return true;
   return /check-?\s?(in|out)|malas/i.test(it.titulo);
+}
+// Feito: marcado na app, ou já ficou para trás (a app dá-o como feito pela
+// hora, sem gravar), salvo se disseram "não fizemos" (nao_feito). Aqui chega
+// a regra simples: meia hora depois de começar.
+function feitoEf(it: Item, agora: { data: string; min: number }): boolean {
+  if (it.feito) return true;
+  if (it.nao_feito) return false;
+  if (it.dia !== agora.data) return it.dia < agora.data;
+  const m = hm2min(it.hora);
+  return !isNaN(m) && agora.min >= m + (it.fuso === "Europe/Lisbon" ? 60 : 0) + 30;
 }
 // A janela que um item fixo ocupa (para nada ficar em cima dele).
 function janelaFixa(it: Item): [number, number] | null {
@@ -262,7 +273,7 @@ async function montarContexto(p: Pedido) {
   const hoje = dia === agora.data;
   const desde = hoje ? agora.min - 20 : 0;
   const [plano, live, horario, meteo] = await Promise.all([
-    rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito&dia=eq.${dia}&order=hora.nullslast,ordem,id`),
+    rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito,nao_feito&dia=eq.${dia}&order=hora.nullslast,ordem,id`),
     lerLive(),
     lerHorario(dia),
     lerMeteo(dia, hoje ? agora.min : 0),
@@ -291,8 +302,9 @@ async function montarContexto(p: Pedido) {
     const sit = p.sitios[String(i.id)] ?? null;
     const o: Record<string, unknown> = {
       id: i.id, hora: i.hora ? i.hora.slice(0, 5) : null, fim: i.fim ? i.fim.slice(0, 5) : null,
-      titulo: i.titulo, tipo: i.tipo, parque: i.parque, feito: i.feito, fixo: eFixo(i),
+      titulo: i.titulo, tipo: i.tipo, parque: i.parque, feito: feitoEf(i, agora), fixo: eFixo(i),
     };
+    if (i.nao_feito) o.nao_feito = true;
     if (i.fuso === "Europe/Lisbon") o.hora_de_lisboa = true;
     if (i.nota) o.nota = curto(i.nota, 140);
     if (e) {
@@ -436,7 +448,7 @@ function janelaLivre(itens: Item[]): [number, number] | null {
 async function montarEncaixe(p: Pedido) {
   const agora = agoraEm(TZ);
   const ent = p.entidade!;
-  const plano = await rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito&dia=gte.${agora.data}&order=dia,hora.nullslast,ordem,id`);
+  const plano = await rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito,nao_feito&dia=gte.${agora.data}&order=dia,hora.nullslast,ordem,id`);
   const porDia = new Map<string, Item[]>();
   for (const i of plano) { if (!porDia.has(i.dia)) porDia.set(i.dia, []); porDia.get(i.dia)!.push(i); }
 
@@ -479,7 +491,10 @@ async function montarEncaixe(p: Pedido) {
   };
   if (p.crianca[ent.id]) atracao.nota = p.crianca[ent.id];
   if (fav(ent.id)) atracao.favorito = fav(ent.id);
-  if (noPlano.length) atracao.ja_no_plano = noPlano.map((i) => `${i.dia} ${i.hora ? i.hora.slice(0, 5) : "sem hora"}${i.feito ? " (feita)" : ""}`);
+  if (noPlano.length) {
+    atracao.ja_no_plano = noPlano.map((i) => `${i.dia} ${i.hora ? i.hora.slice(0, 5) : "sem hora"}`
+      + (i.nao_feito ? " (não chegaram a fazer: é para voltar a encaixar)" : feitoEf(i, agora) ? " (feita)" : ""));
+  }
   if (ent.tipo === "atracao") atracao.esperas_habituais = esperas
     ? { ...esperas, nota: "minutos de fila em média a essa meia hora (de dias normais: num sábado pode ser mais)" } : "ainda sem histórico";
   if (vivo && hojeNaViagem) {
@@ -497,7 +512,8 @@ async function montarEncaixe(p: Pedido) {
         id: i.id, hora: i.hora ? i.hora.slice(0, 5) : null, titulo: i.titulo, tipo: i.tipo, parque: i.parque, fixo: eFixo(i),
       };
       if (i.fim) o.fim = i.fim.slice(0, 5);
-      if (i.feito) o.feito = true;
+      if (feitoEf(i, agora)) o.feito = true;
+      if (i.nao_feito) o.nao_feito = true;
       if (i.fuso === "Europe/Lisbon") o.hora_de_lisboa = true;
       if (i.nota) o.nota = curto(i.nota, 90);
       const m = aPe(sit, loc);
@@ -545,7 +561,7 @@ Regras:
 3. Usa as esperas e as sessões reais: nada de atrações paradas ou fechadas, nem espetáculos fora das sessões de hoje. Com chuva, prefere interiores e espetáculos cobertos. Sem dados ao vivo, usa o bom senso e diz que as esperas não são conhecidas.
 4. A pé com uma criança: usa os minutos "a_pe_min" (a partir do ponto de partida) e "a_pe_do_anterior_min". Uma criança de 3 anos cansa-se: não enchas o dia; a sesta depois do almoço, se estiver no plano, mantém-se, salvo se o pedido disser o contrário.
 5. Horas em HH:MM, hora de Paris. Se o plano é de hoje, nada antes de "agora". Respeita a abertura e o fecho de cada parque.
-6. "Vou agora ao X" / "estamos no X": estão lá agora. Se X está no plano, move-o para agora e ajusta o que vem a seguir; se não está, acrescenta-o agora (dos candidatos). O que ficou para trás por fazer: passa para mais tarde se couber, senão propõe retirar.
+6. "Vou agora ao X" / "estamos no X": estão lá agora. Se X está no plano, move-o para agora e ajusta o que vem a seguir; se não está, acrescenta-o agora (dos candidatos). O que ficou para trás conta como feito ("feito": true), salvo "nao_feito": true — não chegaram a fazer: se couber e fizer sentido, passa-o para mais tarde ("mover"); senão deixa-o estar (já está riscado no plano).
 7. Poucas propostas e boas (no máximo ${MAX_PROPOSTAS}), da mais importante para a menos. Se o plano está bem, devolve a lista vazia e di-lo no resumo.
 8. "motivo": uma frase curta (até ~100 caracteres) a dizer porquê, com números quando os há ("55 min agora; às 15:00 costuma baixar"). "resumo": 1–2 frases. "avisos": só o que vale a pena saber e não é uma proposta.
 
@@ -678,7 +694,7 @@ Regras:
 2. Itens com "fixo": true (voos, ir e vir do aeroporto, malas, check-in/out e as três refeições reservadas) não se mexem e nada se marca em cima deles. Conta com o caminho a pé para lá chegar a horas.
 3. Encaixa num intervalo entre dois itens, de preferência perto (a pé) do de antes ou do de depois: com uma criança de 3 anos, quanto menos andar, melhor. Os minutos a pé de cada item até à atração estão em "a_pe_ate_a_atracao_min" (valem também de um parque para o outro: são lado a lado). Uma atração ocupa a espera habitual a essa hora + ~10 min + o caminho; um espetáculo, ~30 min. Prefere as horas com menos fila.
 4. Nada por cima de outro item nem da sesta. Se for preciso para caber, usa "ajustes": mudar a hora de até ${MAX_AJUSTES} itens NÃO fixos desse dia, poucos minutos (≤30). Sem ajustes, "ajustes": [].
-5. Se já está no plano ou já foi feita, di-lo no resumo (dia e hora) e propõe outra vez só se fizer sentido (repetir uma favorita é normal). Chama os parques pelos nomes em "parques".
+5. Se já está no plano ou já foi feita, di-lo no resumo (dia e hora) e propõe outra vez só se fizer sentido (repetir uma favorita é normal). Se "ja_no_plano" diz que não chegaram a fazer, é isso que pedem: voltar a encaixá-la (o "pedido" diz porquê, se o disseram — por ex. uma fila enorme pede outra hora). Chama os parques pelos nomes em "parques".
 6. Se "na_lista_dela" é false, avisa (nos "avisos") que pode não ser para ela (altura mínima, pode assustar) e propõe na mesma.
 7. Com chuva provável e uma atração ao ar livre, prefere outra hora ou outro dia.
 8. "motivo": uma frase curta (até ~120 caracteres) com números ("a 3 min do Peter Pan; às 9:30 costuma ter ~15 min de fila"). "resumo": 1–2 frases. "avisos": só o que vale a pena saber.`;
@@ -737,7 +753,7 @@ function validarEncaixe(j: Qualquer, ctx: CtxEnc) {
       if (ajustes.length >= MAX_AJUSTES) break;
       const it = porId.get(Number(a?.item_id));
       const h = horaValida(a?.hora);
-      if (!it || !h || eFixo(it) || it.feito) { rejeitadas.push(`ajuste ao item ${a?.item_id ?? "?"} inválido`); continue; }
+      if (!it || !h || eFixo(it) || feitoEf(it, ctx.agora) || it.nao_feito) { rejeitadas.push(`ajuste ao item ${a?.item_id ?? "?"} inválido`); continue; }
       if (it.hora && it.hora.slice(0, 5) === h) continue;
       if (d.data === ctx.agora.data && hm2min(h) < ctx.agora.min) { rejeitadas.push(`ajuste para ${h}: já passou`); continue; }
       if (choca(h, it.id)) { rejeitadas.push(`ajuste para ${h}: choca com um fixo`); continue; }
@@ -748,7 +764,7 @@ function validarEncaixe(j: Qualquer, ctx: CtxEnc) {
     if (f) { rejeitadas.push(`${hora} choca com "${f.titulo}"`); continue; }
     // Nada à mesma hora que outro item por fazer (a menos que um ajuste o tire de lá).
     const horaDe = (i: Item) => ajustes.find((x) => x.item_id === i.id)?.hora ?? (i.hora ? i.hora.slice(0, 5) : null);
-    const igual = d.itens.find((i) => !i.feito && i.tipo !== "reserva" && horaDe(i) === hora);
+    const igual = d.itens.find((i) => !feitoEf(i, ctx.agora) && !i.nao_feito && i.tipo !== "reserva" && horaDe(i) === hora);
     if (igual) { rejeitadas.push(`${d.data} ${hora}: já lá está "${igual.titulo}"`); continue; }
     const k = `${d.data} ${hora}`;
     if (vistos.has(k)) continue;
