@@ -15,13 +15,13 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 
 ## Estrutura
 - `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
-  `page-sem-acesso`), e a app com 4 separadores (`s-dia` Plano, `s-vivo` Ao
-  vivo, `s-avisos` Avisos, `s-mais` Mais) e a folha `#folha` (editar item,
-  ver atração).
+  `page-sem-acesso`), e a app com 5 separadores (`s-dia` Plano, `s-vivo` Ao
+  vivo, `s-atr` Atrações, `s-avisos` Avisos, `s-mais` Mais) e a folha
+  `#folha` (editar item, ver atração).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · ASSISTENTE IA ·
+  ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · ASSISTENTE IA ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
 - `sw.js` — service worker: rede primeiro para html/js/css, cache para o
@@ -52,12 +52,16 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
   (`Europe/Paris` ou `Europe/Lisbon`: o 1.º dia começa em Lisboa), `tipo`,
   `parque` (`dlp`/`daw`/`hotel`/`aeroporto`), `entidade_id` (id da
   api.themeparks.wiki: é o que dá o estado ao vivo e os avisos),
-  `lembrar_min` (lembrete push X min antes), `feito`.
+  `lembrar_min` (lembrete push X min antes), `feito` e `feito_em` (quando
+  se marcou; nulo ao desmarcar).
   `lat`/`lng`: o sítio no mapa quando escolhido à mão (senão vem da
   atração ligada).
 - `disney.avisos` — histórico do que a vigia mandou; `chave` UNIQUE impede
   o mesmo aviso duas vezes.
 - `disney.estado` — memória da vigia (`vigia`) e a última volta (`ultima`).
+- `disney.esperas` — a espera de cada atração a funcionar, gravada pela vigia
+  (no máximo de 4 em 4 min, desde 8/12). Sem policies: a app só lê as médias
+  por meia hora com `esperas_tipicas()` (só para quem está em `allowed_users`).
 - `disney.push_subscriptions` — só pelas funções `push_registar`/
   `push_retirar`/`push_estado` e pela Edge Function (sem policies).
 - REST sempre com `Accept-Profile`/`Content-Profile: disney` (o schema tem
@@ -150,6 +154,19 @@ Na folha do item há um mapa pequeno para escolher/acertar o sítio.
   (`PARQUES[c].ent`); o botão "📍 Usar onde estou" pede o GPS. Atrações: até
   que horas abre/fecha hoje. Espetáculos: a próxima sessão ("daqui a N min")
   e as seguintes. Ordem: espera/próximos ou "Perto" (`dl_vivo_ord`).
+
+## Esperas e atrações
+- A espera **agora** vem do `/live` (Ao vivo, Atrações e, no próprio dia, o
+  Plano: "🟢 espera agora 25 min"). A **habitual** ("⏱ costuma ~35 min") é a
+  média de `disney.esperas` para essa meia hora (`ESP`, `dl_esperas`, de 30
+  em 30 min; `esperaTipica`): no Plano, à hora do item; no Ao vivo, agora,
+  a dizer se está abaixo/acima do costume; na folha, quando há menos e mais
+  fila (`esperaResumo`). A api.themeparks.wiki não tem previsões para Paris.
+- O separador **Atrações** (`renderAtracoes`/`atrLista`) lista as atrações
+  (ou espetáculos) dos dois parques, com 📅 o que está no plano e ✓ o que já
+  fizemos e quando (`feito_em`), filtros, pesquisa e o resumo "do plano: X
+  de Y feitas". Na folha da atração, durante a viagem, "✓ Fizemos agora"
+  (`fizemosAgora`): marca o item de hoje ou junta-o já feito à hora atual.
 
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no

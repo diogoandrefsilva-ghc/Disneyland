@@ -24,6 +24,8 @@
 //                cada atração/espetáculo (sessão que não existe, antes de
 //                abrir, depois de fechar). A app tem o botão para acertar.
 // O mesmo aviso nunca sai duas vezes: `avisos.chave` é UNIQUE.
+// Além disso guarda em disney.esperas a espera de cada atração a funcionar
+// (no máximo uma vez em cada 4 min): é o histórico do "costuma ter ~X min".
 //
 // Pedidos:
 //   { acao: "chave" }   — a chave pública VAPID (qualquer sessão);
@@ -98,6 +100,7 @@ type Estado = {
   meteo?: Meteo | null;
   meteo_em?: string;
   acertar?: string[];
+  esperas_em?: string;
 };
 type Meteo = {
   hourly: { time: string[]; precipitation_probability: number[]; precipitation: number[]; temperature_2m: number[] };
@@ -323,6 +326,21 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
   // 3) Ao vivo: atrações e espetáculos do plano.
   let live: Map<string, Live> | null = null;
   try { live = await lerLive(); } catch (e) { erros.push("ao vivo: " + (e as Error).message); }
+
+  // 3b) O histórico das esperas: todas as atrações a funcionar com espera,
+  // no máximo uma vez em cada 4 minutos. (O lastUpdated da API só muda
+  // quando o valor muda: uma espera igual há 2 horas continua válida.)
+  if (live && (!est.esperas_em || Date.now() - Date.parse(est.esperas_em) >= 4 * 60000)) {
+    const reg = [...live.values()]
+      .filter((e) => e.entityType === "ATTRACTION" && e.status === "OPERATING" && typeof e.queue?.STANDBY?.waitTime === "number")
+      .map((e) => ({ quando: nowIso, entidade_id: e.id, espera: Math.min(600, Math.max(0, Math.round(e.queue!.STANDBY!.waitTime!))) }));
+    if (reg.length) {
+      try {
+        await rest("POST", "esperas?on_conflict=entidade_id,quando", reg, { Prefer: "resolution=ignore-duplicates,return=minimal" });
+        est.esperas_em = nowIso;
+      } catch (e) { erros.push("esperas: " + (e as Error).message); }
+    }
+  }
 
   const doPlano = plano.filter((i) => i.entidade_id && i.dia >= hoje);
   if (live) {

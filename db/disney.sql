@@ -121,6 +121,8 @@ CREATE INDEX IF NOT EXISTS plano_dia_idx ON disney.plano (dia, hora);
 -- O sítio no mapa, quando é escolhido à mão (senão vem da atração ligada).
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lat double precision;
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lng double precision;
+-- Quando ficou feito (a app grava ao marcar; nulo ao desmarcar).
+ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS feito_em timestamptz;
 
 CREATE OR REPLACE FUNCTION disney.plano_carimbo()
   RETURNS trigger LANGUAGE plpgsql
@@ -202,6 +204,47 @@ AS $$
                           WHERE endpoint = p_endpoint AND lower(email) = lower(COALESCE(auth.email(), ''))),
     'aparelhos', (SELECT count(*) FROM disney.push_subscriptions));
 $$;
+-- ── Histórico das esperas ───────────────────────────────────────────────
+-- A vigia guarda, de 5 em 5 minutos, a espera de cada atração a funcionar
+-- (desde 8/12/2026). É o que dá o "costuma ter ~X min a esta hora" da app.
+CREATE TABLE IF NOT EXISTS disney.esperas (
+  quando      timestamptz NOT NULL,
+  entidade_id text NOT NULL,
+  espera      smallint NOT NULL,
+  PRIMARY KEY (entidade_id, quando)
+);
+ALTER TABLE disney.esperas ENABLE ROW LEVEL SECURITY;
+-- Sem policies: a app só lê as médias, pela função (a vigia escreve com a
+-- service_role).
+GRANT ALL ON disney.esperas TO service_role;
+
+-- As médias por meia hora (hora de Paris), só para quem tem acesso: uma
+-- linha por atração, { "18": 25, "19": 30 } (18 = 9:00–9:29), e em
+-- quantos dias há registos. Cada média precisa de 2 registos ou mais.
+CREATE OR REPLACE FUNCTION disney.esperas_tipicas()
+  RETURNS TABLE (entidade_id text, medias jsonb, dias integer)
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path TO 'disney', 'public'
+AS $$
+  WITH x AS (
+    SELECT e.entidade_id, e.espera, (e.quando AT TIME ZONE 'Europe/Paris') AS t
+      FROM disney.esperas e
+     WHERE disney.is_allowed()
+  ), s AS (
+    SELECT x.entidade_id, (extract(hour FROM x.t)::int * 2 + (extract(minute FROM x.t) >= 30)::int) AS mh,
+           round(avg(x.espera))::int AS media, count(*) AS n
+      FROM x GROUP BY 1, 2
+  ), d AS (
+    SELECT x.entidade_id, count(DISTINCT x.t::date)::int AS dias FROM x GROUP BY 1
+  )
+  SELECT s.entidade_id, jsonb_object_agg(s.mh::text, s.media), d.dias
+    FROM s JOIN d USING (entidade_id)
+   WHERE s.n >= 2
+   GROUP BY s.entidade_id, d.dias
+$$;
+REVOKE EXECUTE ON FUNCTION disney.esperas_tipicas() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION disney.esperas_tipicas() TO authenticated;
+
 
 -- ── RLS ─────────────────────────────────────────────────────────────────
 ALTER TABLE disney.allowed_users      ENABLE ROW LEVEL SECURITY;

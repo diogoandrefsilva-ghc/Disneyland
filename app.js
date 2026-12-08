@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 9;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 10;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -427,6 +427,41 @@ async function carregarHoras(forcar) {
   })();
   try { return await _horas; } finally { _horas = null; }
 }
+// As esperas habituais: médias por meia hora (hora de Paris) do que a vigia
+// foi registando desde 8/12 (disney.esperas_tipicas). Renova de 30 em 30 min
+// (a puxar o ecrã, de 5 em 5).
+let ESP = lsGet('dl_esperas', { at: 0, m: {}, dias: 0 });   // id → { meia hora: minutos }
+async function carregarEsperas(forcar) {
+  if (Date.now() - ESP.at < (forcar ? 5 : 30) * 60000) return false;
+  const r = await sbRpc('esperas_tipicas');
+  const m = {};
+  let dias = 0;
+  for (const x of r || []) { m[x.entidade_id] = x.medias || {}; dias = Math.max(dias, x.dias || 0); }
+  ESP = { at: Date.now(), m, dias };
+  lsSet('dl_esperas', ESP);
+  return true;
+}
+// A espera habitual a uma hora (em minutos do dia): a dessa meia hora, ou a
+// das vizinhas.
+function esperaTipica(id, min) {
+  const o = ESP.m[id];
+  if (!o || !Number.isFinite(min)) return null;
+  const k = Math.floor(min / 30);
+  if (o[k] != null) return o[k];
+  const a = o[k - 1], b = o[k + 1];
+  return a != null && b != null ? Math.round((a + b) / 2) : (a ?? b ?? null);
+}
+// Quando costuma haver menos e mais fila (só com 4 meias horas ou mais).
+function esperaResumo(id) {
+  const o = ESP.m[id];
+  const v = o ? Object.entries(o).map(([k, w]) => ({ k: Number(k), w })).filter((x) => x.k >= 16 && x.k <= 44) : [];
+  if (v.length < 4) return '';
+  const hm = (k) => `${Math.floor(k / 2)}:${k % 2 ? '30' : '00'}`;
+  const menos = v.reduce((a, x) => (x.w < a.w ? x : a)), mais = v.reduce((a, x) => (x.w > a.w ? x : a));
+  if (mais.w - menos.w < 10) return `Costuma ter sempre ~${Math.round(v.reduce((a, x) => a + x.w, 0) / v.length)} min de espera.`;
+  return `Costuma ter menos fila por volta das ${hm(menos.k)} (~${menos.w} min) e mais por volta das ${hm(mais.k)} (~${mais.w} min).`;
+}
+const espDiasTxt = () => (ESP.dias ? `média de ${ESP.dias} dia${ESP.dias > 1 ? 's' : ''} de registos da vigia` : 'registos da vigia');
 function sessoesHoje(e) {
   const hoje = agoraEm(TZ).data;
   if (!e || !e.showtimes) return [];
@@ -504,6 +539,7 @@ let DIA = null;          // o dia aberto no ecrã do plano
 let VIVO_P = 'daw';      // o parque aberto no Ao vivo
 let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
 let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou a próxima sessão) | perto
+let ATR_T = 'atr', ATR_F = 'todas', ATR_Q = '';  // Atrações: atr | shows · todas | ela | plano | feitas · pesquisa
 function tab(t, semScroll) {
   TAB = t;
   if (t !== 'dia') pararGeo();
@@ -518,6 +554,7 @@ function tab(t, semScroll) {
 function renderAtual() {
   if (TAB === 'dia') renderDia();
   else if (TAB === 'vivo') renderVivo();
+  else if (TAB === 'atr') renderAtracoes();
   else if (TAB === 'avisos') renderAvisos();
   else renderMais();
 }
@@ -526,7 +563,7 @@ function irParaHash(h) {
   const m = /^#dia-(\d{4}-\d{2}-\d{2})/.exec(h);
   if (m && DIAS.includes(m[1])) { DIA = m[1]; tab('dia'); return; }
   const t = (h || '').replace('#', '');
-  if (['dia', 'vivo', 'avisos', 'mais'].includes(t)) tab(t);
+  if (['dia', 'vivo', 'atr', 'avisos', 'mais'].includes(t)) tab(t);
 }
 function pintarBadge() {
   const vistos = lsGet('dl_avisos_vistos', 0);
@@ -618,9 +655,16 @@ function pillsVivo(it, eHoje) {
     if (e.status === 'REFURBISHMENT') pills.push('<span class="pill mau">🚧 em obras</span>');
     else if (eHoje) {
       const w = e.queue?.STANDBY?.waitTime;
-      if (e.status === 'OPERATING') pills.push(`<span class="pill bom">🟢 ${w != null ? w + ' min' : 'a funcionar'}</span>`);
+      if (e.status === 'OPERATING') pills.push(`<span class="pill bom">🟢 ${w != null ? 'espera agora ' + w + ' min' : 'a funcionar'}</span>`);
       else if (e.status === 'DOWN') pills.push('<span class="pill aviso">🟠 parada</span>');
       else if (e.status === 'CLOSED') pills.push('<span class="pill">⚪ fechada</span>');
+    }
+    // A espera habitual à hora do plano (do histórico da vigia): nos outros
+    // dias e, hoje, nos itens que ainda estão para vir.
+    if (e.status !== 'REFURBISHMENT' && it.hora && !it.feito && it.tipo !== 'reserva'
+        && (!eHoje || hm2min(it.hora) > agoraEm(TZ).min + 10)) {
+      const t = esperaTipica(e.id, hm2min(it.hora));
+      if (t != null) pills.push(`<span class="pill tip" title="Espera habitual a esta hora (${espDiasTxt()})">⏱ costuma ~${t} min</span>`);
     }
   } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva') {
     // As sessões vão na linha dos horários (horariosItem); aqui só o "não há".
@@ -691,8 +735,9 @@ function cartaoItem(it, eHoje) {
     const m = meteoHora(it.dia, Math.floor(hm2min(it.hora) / 60));
     if (m && m.p >= 50 && m.mm >= 0.1) pills.push(`<span class="pill chuva">🌧️ ${m.p}%</span>`);
   }
-  if (it.lembrar_min != null) pills.push(`<span class="pill lem">🔔 ${it.lembrar_min ? it.lembrar_min + ' min antes' : 'na hora'}</span>`);
+  if (it.lembrar_min != null && !it.feito) pills.push(`<span class="pill lem">🔔 ${it.lembrar_min ? it.lembrar_min + ' min antes' : 'na hora'}</span>`);
   if (it.fuso === 'Europe/Lisbon') pills.push('<span class="pill">🇵🇹 hora de Lisboa</span>');
+  if (it.feito && it.feito_em) pills.unshift(`<span class="pill bom">✓ feito ${feitoTxt(it, it.dia)}</span>`);
   const f0 = it.entidade_id ? favDe(it.entidade_id) : '';
   const fav = f0 && !it.titulo.includes(f0) ? f0 : '';   // não repetir o que o título já tem
   return `<div class="item t-${esc(it.tipo)}${it.feito ? ' feito' : ''}">
@@ -709,12 +754,20 @@ function cartaoItem(it, eHoje) {
   </div>`;
 }
 
+// Quando ficou feito: "às 10:12" (no dia `dia`) ou "sex 11 às 10:12"; sem
+// a hora gravada (marcado antes de haver feito_em), a hora do plano.
+function feitoTxt(it, dia) {
+  if (!it.feito_em) return `${dia === it.dia ? '' : diaCurto(it.dia) + ' '}${it.hora ? h0(hhmm(it.hora)) : ''}`.trim();
+  const d = dataEmParis(it.feito_em);
+  return `${d === dia ? '' : diaCurto(d) + ' '}às ${h0(hmLocal(it.feito_em, TZ))}`;
+}
 async function marcarFeito(id) {
   const it = PLANO.find((x) => x.id === id);
   if (!it) return;
-  it.feito = !it.feito; renderDia();
-  try { await sbReq('PATCH', `plano?id=eq.${id}`, { feito: it.feito }, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO); }
-  catch (e) { it.feito = !it.feito; renderDia(); toast('Não gravou: ' + e.message, 1); }
+  const antes = { feito: it.feito, feito_em: it.feito_em || null };
+  it.feito = !it.feito; it.feito_em = it.feito ? new Date().toISOString() : null; renderAtual();
+  try { await sbReq('PATCH', `plano?id=eq.${id}`, { feito: it.feito, feito_em: it.feito_em }, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO); }
+  catch (e) { Object.assign(it, antes); renderAtual(); toast('Não gravou: ' + e.message, 1); }
 }
 
 /* ── MAPA DO PLANO ───────────────────────────────────────────────────────
@@ -1092,12 +1145,17 @@ function renderVivo() {
         if (e.status === 'OPERATING') horas = `até às ${h0(h.f)}`;
         else if (e.status === 'CLOSED' && ag < hm2min(h.a)) horas = `abre às ${h0(h.a)}`;
       }
-      const l1 = [d != null ? aPeTxt(d) : '', horas].filter(Boolean).join(' · ');
+      // Comparada com a habitual a esta hora: é boa altura?
+      const t = e.status === 'OPERATING' ? esperaTipica(e.id, ag) : null;
+      const cmp = t == null ? '' : w != null && w <= t - 10 ? `<i class="menos">🟢 menos do que o costume (~${t})</i>`
+        : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : `costuma ~${t} min`;
+      const l1 = [d != null ? aPeTxt(d) : '', horas, cmp].filter(Boolean).join(' · ');
       const l2 = [nota ? esc(nota) : '', pa && pa.price ? `Premier Access ${esc(pa.price.formatted || '')}` : ''].filter(Boolean).join(' · ');
       return `<div class="lv" onclick="abrirEntidade('${e.id}')"><div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}${tag(e.id)}</b>`
         + `${l1 ? `<small class="dist">${l1}</small>` : ''}${l2 ? `<small>${l2}</small>` : ''}</div>${estado}</div>`;
     }).join('') + '</div>';
     if (VIVO_F === 'ela') html += '<p class="rodape">👧 Atrações calmas para 3 anos · as alturas mínimas confirmam-se sempre à entrada.</p>';
+    if (Object.keys(ESP.m).length) html += `<p class="rodape">⏱ O número é a espera agora; "costuma" é a ${espDiasTxt()} para esta hora.</p>`;
   }
   if (!lista.length) html += '<div class="vazio">Sem dados ao vivo. Puxa o ecrã para baixo para atualizar.</div>';
   $('s-vivo').innerHTML = html;
@@ -1112,6 +1170,7 @@ function abrirEntidade(id) {
   const s = sessoesHoje(e);
   const w = e.queue?.STANDBY?.waitTime;
   const itens = PLANO.filter((i) => i.entidade_id === id);
+  const porFazer = itens.filter((i) => !i.feito), feitas = itens.filter((i) => i.feito);
   const hoje = agoraEm(TZ).data;
   const diaSug = DIAS.includes(hoje) ? hoje : (DIA || DIAS[0]);
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), ref = refVivo(e.parque);
@@ -1121,13 +1180,39 @@ function abrirEntidade(id) {
     ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
     ${hh && hh.a && hh.f ? `<p>Hoje: aberta <b>${h0(hh.a)}–${h0(hh.f)}</b></p>` : ''}
     ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p>` : ''}
+    ${e.entityType === 'ATTRACTION' && esperaResumo(id) ? `<p class="mu">⏱ ${esperaResumo(id)} <small>(${espDiasTxt()})</small></p>` : ''}
     ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
-    ${itens.length ? `<p class="mu">No plano: ${itens.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
+    ${porFazer.length ? `<p class="mu">📅 No plano: ${porFazer.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
+    ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
+    ${DIAS.includes(hoje) ? `<button type="button" class="btn-sec btn-fizemos" onclick="fizemosAgora('${id}')">✓ Fizemos agora</button>` : ''}
     <div class="campo"><label>Adicionar ao plano</label>
       <div class="linha2"><select id="ent-dia">${DIAS.map((d) => `<option value="${d}"${d === diaSug ? ' selected' : ''}>${diaCurto(d)}</option>`).join('')}</select>
       <input id="ent-hora" type="time" value="${s.find((t) => hm2min(t) >= agoraEm(TZ).min) || ''}"></div></div>
     <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button>
     <button type="button" class="btn-pri" onclick="adicionarEntidade('${id}')">＋ Adicionar</button></div>`);
+}
+// Fizemos agora: marca o item de hoje (o mais perto desta hora) ou, se não
+// estava no plano, junta-o já feito, à hora de agora (fica o registo).
+async function fizemosAgora(id) {
+  const e = ENT.get(id), a = agoraEm(TZ);
+  if (!e || !DIAS.includes(a.data)) return;
+  const quando = new Date().toISOString();
+  const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - a.min) : 9999);
+  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito).sort((x, y) => dist(x) - dist(y))[0];
+  try {
+    if (it) {
+      await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando }, { Prefer: 'return=minimal' });
+      Object.assign(it, { feito: true, feito_em: quando });
+    } else {
+      const r = await sbReq('POST', 'plano', { dia: a.data, hora: a.hm, fuso: TZ, titulo: e.name,
+        tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque, entidade_id: id,
+        feito: true, feito_em: quando }, { Prefer: 'return=representation' });
+      if (r && r[0]) PLANO.push(r[0]);
+      ordenarPlano();
+    }
+    lsSet('dl_plano', PLANO);
+    fecharFolha(); toast(`✓ ${e.name} · às ${h0(a.hm)}`); renderAtual();
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
 }
 async function adicionarEntidade(id) {
   const e = ENT.get(id);
@@ -1138,6 +1223,81 @@ async function adicionarEntidade(id) {
     PLANO.push(r[0]); ordenarPlano(); lsSet('dl_plano', PLANO);
     fecharFolha(); toast(`Adicionado a ${diaCurto(novo.dia)} ✓`); renderAtual();
   } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+
+/* ── ECRÃ ATRAÇÕES ───────────────────────────────────────────────────── */
+// Todas as atrações (ou espetáculos e personagens) dos dois parques, com o
+// que está marcado no plano (📅) e o que já fizemos (✓, e quando).
+const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const nomeOrdem = (n) => semAcento(n).replace(/^[^a-z0-9]+/, '');
+function renderAtracoes() {
+  const porEnt = new Map();
+  for (const it of PLANO) if (it.entidade_id && it.tipo !== 'reserva') {
+    if (!porEnt.has(it.entidade_id)) porEnt.set(it.entidade_id, []);
+    porEnt.get(it.entidade_id).push(it);
+  }
+  const doTipo = (e) => (ATR_T === 'atr' ? e.entityType === 'ATTRACTION' : e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
+  const todas = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && doTipo(e)));
+  const feita = (id) => (porEnt.get(id) || []).some((i) => i.feito);
+  const marcada = (id) => (porEnt.get(id) || []).some((i) => !i.feito);
+  const nPlano = todas.filter((e) => porEnt.has(e.id)).length, nFeitas = todas.filter((e) => feita(e.id)).length;
+  const planoFeitas = todas.filter((e) => porEnt.has(e.id) && feita(e.id)).length;
+  let html = `<div class="seg">${[['atr', '🎢 Atrações'], ['shows', '🎭 Espetáculos']].map(([t, n]) =>
+    `<button type="button" class="${ATR_T === t ? 'on' : ''}" onclick="ATR_T='${t}';${t === 'shows' ? "if(ATR_F==='ela')ATR_F='todas';" : ''}renderAtracoes()">${n}</button>`).join('')}</div>`;
+  html += `<div class="card atr-resumo"><div><b>${nFeitas}</b><small>já fizemos</small></div><div><b>${nPlano}</b><small>no plano</small></div>`
+    + `<div><b>${todas.length}</b><small>no total</small></div>`
+    + (nPlano ? `<div class="atr-barra" title="Do plano, já fizemos ${planoFeitas} de ${nPlano}"><i style="width:${Math.round(100 * planoFeitas / nPlano)}%"></i></div>`
+      + `<p>Do plano: ${planoFeitas} de ${nPlano} feitas</p>` : '') + '</div>';
+  html += `<div class="chips">${[['todas', 'Todas'], ...(ATR_T === 'atr' ? [['ela', '👧 Para ela']] : []), ['plano', '📅 No plano'], ['feitas', '✓ Feitas']]
+    .map(([f, t]) => `<button type="button" class="chip${ATR_F === f ? ' on' : ''}" onclick="ATR_F='${f}';renderAtracoes()">${t}</button>`).join('')}</div>`;
+  html += `<input id="atr-q" class="atr-q" type="search" placeholder="Procurar…" value="${esc(ATR_Q)}" oninput="ATR_Q=this.value;atrLista()">`;
+  html += '<div id="atr-lista"></div>';
+  if (Object.keys(ESP.m).length && ATR_T === 'atr') html += `<p class="rodape">⏱ O número é a espera agora; a "costuma" vem da ${espDiasTxt()}.</p>`;
+  $('s-atr').innerHTML = html;
+  atrLista();
+}
+function atrLista() {
+  const el = $('atr-lista');
+  if (!el) return;
+  const porEnt = new Map();
+  for (const it of PLANO) if (it.entidade_id && it.tipo !== 'reserva') {
+    if (!porEnt.has(it.entidade_id)) porEnt.set(it.entidade_id, []);
+    porEnt.get(it.entidade_id).push(it);
+  }
+  const doTipo = (e) => (ATR_T === 'atr' ? e.entityType === 'ATTRACTION' : e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
+  const q = semAcento(ATR_Q.trim());
+  const ag = agoraEm(TZ).min;
+  let html = '';
+  for (const c of ['dlp', 'daw']) {
+    const lst = (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && doTipo(e)).filter((e) => {
+      const its = porEnt.get(e.id) || [];
+      if (ATR_F === 'ela' && !(e.id in CRIANCA || favDe(e.id))) return false;
+      if (ATR_F === 'plano' && !its.some((i) => !i.feito)) return false;
+      if (ATR_F === 'feitas' && !its.some((i) => i.feito)) return false;
+      return !q || semAcento(e.name).includes(q);
+    }).sort((a, b) => nomeOrdem(a.name).localeCompare(nomeOrdem(b.name)));
+    if (!lst.length) continue;
+    html += `<h4 class="atr-pq">${PARQUES[c].ic} ${esc(PARQUES[c].nome)} <small>${lst.length}</small></h4><div class="lista">`;
+    html += lst.map((e) => {
+      const its = (porEnt.get(e.id) || []).slice().sort((a, b) => (a.dia + (a.hora || '')).localeCompare(b.dia + (b.hora || '')));
+      const feitas = its.filter((i) => i.feito), marc = its.filter((i) => !i.feito);
+      const w = e.queue?.STANDBY?.waitTime;
+      const dir = e.entityType !== 'ATTRACTION' ? ''
+        : e.status === 'OPERATING' ? (w != null ? `<span class="espera ${w >= 45 ? 'longa' : w >= 20 ? 'media' : ''}">${w}<small>min</small></span>` : '')
+        : `<span class="estado e-${esc(e.status)}">${{ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'obras' }[e.status] || esc(e.status || '?')}</span>`;
+      const t = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? esperaTipica(e.id, ag) : null;
+      const linhas = [
+        marc.length ? `<small class="marc">📅 ${marc.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(' · ')}</small>` : '',
+        feitas.length ? `<small class="feita">✓ ${feitas.map((i) => feitoTxt(i, '')).join(' · ')}</small>` : '',
+        CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
+        t != null ? `<small>⏱ costuma ~${t} min a esta hora</small>` : '',
+      ].join('');
+      return `<div class="lv atr${feitas.length ? ' feita' : ''}" onclick="abrirEntidade('${e.id}')">`
+        + `<span class="atr-ck${feitas.length ? ' on' : marc.length ? ' marc' : ''}">${feitas.length ? '✓' : marc.length ? '📅' : ''}</span>`
+        + `<div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}</b>${linhas}</div>${dir}</div>`;
+    }).join('') + '</div>';
+  }
+  el.innerHTML = html || `<div class="vazio">${(LIVE.dlp || []).length ? 'Nada com este filtro.' : 'Sem dados ainda. Puxa o ecrã para baixo para atualizar.'}</div>`;
 }
 
 /* ── ECRÃ AVISOS ─────────────────────────────────────────────────────── */
@@ -1705,7 +1865,8 @@ const redesenhar = () => { if ($('folha').hidden) renderAtual(); };
 function carregarTudo(forcar) {
   const plano = carregarPlano(), live = carregarLive(forcar);
   const horas = Promise.allSettled([plano, live]).then(() => carregarHoras(forcar));   // precisa de saber que ids buscar
-  return Promise.all([plano, carregarAvisos(), live, carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais(), horas]
+  return Promise.all([plano, carregarAvisos(), live, carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais(), horas,
+    carregarEsperas(forcar)]
     .map((p) => p.then(redesenhar, () => { })));
 }
 const atualizarTudo = (forcar) => carregarTudo(forcar);
@@ -1760,7 +1921,7 @@ function arrancarApp() {
   if (_arrancou) return;
   _arrancou = true;
   ordenarPlano();
-  if (!/^#(dia|vivo|avisos|mais)/.test(location.hash)) DIA = diaPorDefeito();
+  if (!/^#(dia|vivo|atr|avisos|mais)/.test(location.hash)) DIA = diaPorDefeito();
   irParaHash();
   renderAtual();
   iniciarPuxar();
