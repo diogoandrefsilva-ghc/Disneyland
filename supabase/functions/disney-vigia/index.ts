@@ -85,8 +85,12 @@ async function rest<T>(method: string, path: string, body?: unknown, extra?: Rec
 type Item = {
   id: number; dia: string; hora: string | null; fim: string | null; fuso: string; titulo: string;
   tipo: string; parque: string | null; entidade_id: string | null; nota: string | null;
-  lembrar_min: number | null; feito: boolean;
+  lembrar_min: number | null; feito: boolean; nao_feito?: boolean;
 };
+// Fora de conta: feito à mão, ou "não fizemos" (descartado na app): sem
+// avisos nem lembretes. (O que já passou a app dá como feito pela hora; aqui
+// chegam as janelas de tempo de cada verificação.)
+const fora = (i: Item) => i.feito || !!i.nao_feito;
 type Live = { id: string; name: string; entityType: string; status?: string; parkId?: string;
   queue?: { STANDBY?: { waitTime?: number | null } }; showtimes?: { startTime?: string; type?: string }[] };
 type Aviso = { tipo: string; titulo: string; corpo: string; chave: string; url?: string; para?: string };
@@ -201,7 +205,7 @@ async function lerHorasEntidade(id: string, dia: string): Promise<Horas | null> 
 // As horas do plano desse dia (a partir de `desdeMin`) que não batem com os
 // horários oficiais. Hoje, as sessões do /live valem mais (se já as houver).
 async function horasAAcertar(plano: Item[], dia: string, live: Map<string, Live> | null, desdeMin: number): Promise<string[]> {
-  const itens = plano.filter((i) => i.dia === dia && !i.feito && i.hora && i.entidade_id && i.tipo !== "reserva"
+  const itens = plano.filter((i) => i.dia === dia && !fora(i) && i.hora && i.entidade_id && i.tipo !== "reserva"
     && hm2min(i.hora) >= desdeMin);
   const ids = [...new Set(itens.map((i) => i.entidade_id!))];
   const horas = new Map<string, Horas | null>();
@@ -356,7 +360,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
         if (!ant || ant.s !== s) est.atr![e.id] = { s, desde: nowIso, avisado: ant?.avisado ?? null };
       }
       const a = est.atr![e.id];
-      const deHoje = it.dia === hoje && !it.feito;
+      const deHoje = it.dia === hoje && !fora(it);
       // Uma paragem só interessa se o item ainda estiver por fazer: até meia
       // hora depois da hora marcada (podem estar na fila).
       const aindaConta = deHoje && (!it.hora || agora.min <= hm2min(it.hora) + 30);
@@ -414,7 +418,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
       linhas.push(`🌡️ ${c.min ?? "?"}–${c.max ?? "?"} °C · ${c.molhadas.length
         ? `🌧️ chuva ${blocosChuva(c.molhadas)} (até ${c.pMax}%)` : "sem chuva prevista"}`);
     }
-    const itensDia = plano.filter((i) => i.dia === dia && !i.feito);
+    const itensDia = plano.filter((i) => i.dia === dia && !fora(i));
     if (manha && live) {
       const shows = itensDia.filter((i) => i.tipo === "espetaculo" && i.entidade_id)
         .map((i) => ({ i, s: sessoesHoje(live!.get(i.entidade_id!), dia) }))
@@ -461,7 +465,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
     const prox = c?.molhadas.find((x) => x.p >= 60 && x.mm >= 0.2);
     const ult = est.chuva_ult![hoje];
     if (prox && (ult === undefined || prox.h - ult >= 3)) {
-      const naHora = plano.find((i) => i.dia === hoje && !i.feito && i.hora
+      const naHora = plano.find((i) => i.dia === hoje && !fora(i) && i.hora
         && Math.abs(hm2min(i.hora) - prox.h * 60) <= 60);
       avisos.push({
         tipo: "chuva", chave: `chuva:${hoje}:${prox.h}`,
@@ -475,7 +479,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
 
   // 6) Lembretes.
   for (const it of plano) {
-    if (it.feito || it.lembrar_min == null || !it.hora) continue;
+    if (fora(it) || it.lembrar_min == null || !it.hora) continue;
     const a = agoraEm(it.fuso || TZ);
     if (a.data !== it.dia) continue;
     const alvo = hm2min(it.hora);

@@ -103,7 +103,8 @@ chuva nas próximas 3 h; resumo às 7h e na véspera às 20:30; lembretes. Com
 cada resumo (uma vez), o aviso `acertar`: as horas do plano desse dia que não
 batem com o `/schedule` de cada atração/espetáculo (de manhã, só as que ainda
 vêm). `{ acao: "acertar", dia }` devolve só essa lista, sem avisar (testes). A
-primeira volta só aprende (não avisa "mudou"). Secrets VAPID partilhados com
+primeira volta só aprende (não avisa "mudou"). Os itens descartados (`nao_feito`)
+ficam de fora, como os feitos à mão (`fora`): sem lembretes nem avisos. Secrets VAPID partilhados com
 as outras apps. Publicar: `supabase functions deploy disney-vigia` (ou pelo
 MCP do Supabase).
 
