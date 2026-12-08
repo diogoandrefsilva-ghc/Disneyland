@@ -21,6 +21,10 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; }
+/* Zoom só no mapa: o ecrã não amplia (nem pinça nem duplo toque). O Leaflet
+   tem touch-action próprio e trata ele da pinça. Sem o "puxar" nativo do
+   browser: o puxar para atualizar é o nosso. */
+html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
 body {
   font: 15px/1.4 ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   color: var(--tinta); background: var(--fundo); min-height: 100vh;
@@ -29,7 +33,7 @@ body {
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
 input, select, textarea {
-  font: inherit; color: var(--tinta); width: 100%; min-width: 0;
+  font: inherit; font-size: 16px; color: var(--tinta); width: 100%; min-width: 0;   /* <16px o iPhone amplia ao escrever */
   border: 1px solid var(--linha); border-radius: 12px; padding: 11px 12px; background: #fff;
   -webkit-appearance: none; appearance: none;
 }
@@ -93,15 +97,24 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(47, 91, 183,
   box-shadow: 0 2px 12px rgba(20, 25, 60, .25);
 }
 #topo::after { /* flocos */
-  content: "❄ ✦ ❅ ✧ ❆"; position: absolute; right: 64px; top: calc(var(--topo) + 10px);
+  content: "❄ ✦ ❅ ✧ ❆"; position: absolute; right: 18px; top: calc(var(--topo) + 10px);
   font-size: 13px; letter-spacing: 10px; color: rgba(255, 255, 255, .18); pointer-events: none;
 }
 .topo-tx { flex: 1; min-width: 0; }
 #topo h1 { margin: 0; font-size: 21px; letter-spacing: .2px; }
 #topo small { color: var(--ouro); font-size: 13px; }
-.topo-btn { background: rgba(255, 255, 255, .12); border: 0; border-radius: 12px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
-.topo-btn svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.topo-btn.roda svg { animation: roda 1s linear infinite; }
+/* Puxar para baixo: a bola sai de baixo do cabeçalho e roda com o puxão. */
+#ptr { position: relative; height: 0; z-index: 9; pointer-events: none; }
+.ptr-bola {
+  position: absolute; left: 50%; top: -46px; width: 40px; height: 40px; margin-left: -20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 10px rgba(20, 30, 70, .25); display: flex; align-items: center; justify-content: center;
+  transform: translateY(var(--d, 0px)); opacity: var(--o, 0);
+}
+#ptr.solta .ptr-bola { transition: transform .25s ease, opacity .25s ease; }
+.ptr-bola svg { width: 20px; height: 20px; fill: none; stroke: var(--noite); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
+  transform: rotate(var(--r, 0deg)); transition: stroke .15s; }
+#ptr.pronto .ptr-bola svg { stroke: var(--azul); }
+#ptr.roda .ptr-bola svg { animation: roda .8s linear infinite; stroke: var(--azul); }
 @keyframes roda { to { transform: rotate(360deg); } }
 #offline { background: #fff4e0; color: #8a5a12; font-size: 13px; text-align: center; padding: 6px 12px; }
 

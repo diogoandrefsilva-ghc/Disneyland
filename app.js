@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 4;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 5;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -929,7 +929,7 @@ function renderVivo() {
     }).join('') + '</div>';
     if (VIVO_F === 'ela') html += '<p class="rodape">👧 Atrações calmas para 3 anos · as alturas mínimas confirmam-se sempre à entrada.</p>';
   }
-  if (!lista.length) html += '<div class="vazio">Sem dados ao vivo. Tenta atualizar (↻).</div>';
+  if (!lista.length) html += '<div class="vazio">Sem dados ao vivo. Puxa o ecrã para baixo para atualizar.</div>';
   $('s-vivo').innerHTML = html;
 }
 
@@ -1272,11 +1272,53 @@ function carregarTudo(forcar) {
   return Promise.all([carregarPlano(), carregarAvisos(), carregarLive(forcar), carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais()]
     .map((p) => p.then(redesenhar, () => { })));
 }
-async function atualizarTudo(forcar) {
-  const btn = $('btn-atualizar');
-  btn.classList.add('roda');
-  await carregarTudo(forcar);
-  btn.classList.remove('roda');
+const atualizarTudo = (forcar) => carregarTudo(forcar);
+
+// Puxar para baixo para atualizar (no iPhone, com a app no ecrã principal,
+// não há o do Safari). Só no topo da página e fora do mapa e da folha.
+const PTR_LIMIAR = 70, PTR_MAX = 110;
+function iniciarPuxar() {
+  const el = $('ptr');
+  let y0 = null, x0 = 0, d = 0, puxa = false, ocupado = false;
+  const pintar = () => {
+    el.style.setProperty('--d', d + 'px');
+    el.style.setProperty('--o', Math.min(1, d / 40));
+    el.style.setProperty('--r', (d / PTR_LIMIAR) * 270 + 'deg');
+    el.classList.toggle('pronto', d >= PTR_LIMIAR);
+  };
+  const fim = () => { el.classList.add('solta'); d = 0; pintar(); setTimeout(() => el.classList.remove('solta', 'roda'), 260); };
+  document.addEventListener('touchstart', (e) => {
+    y0 = null;
+    if (ocupado || e.touches.length !== 1 || window.scrollY > 0 || $('app').hidden || !$('folha').hidden) return;
+    if (e.target.closest('.leaflet-container, .mini-mapa, input, textarea, select')) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; d = 0; puxa = false;
+    el.classList.remove('solta');
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+    if (!puxa) {
+      if (dy < 8 || Math.abs(dx) > dy || window.scrollY > 0) { if (Math.abs(dx) > 8 || dy < -8) y0 = null; return; }
+      puxa = true;
+    }
+    e.preventDefault();                      // sem o elástico do iOS enquanto se puxa
+    d = Math.min(PTR_MAX, Math.max(0, dy * 0.55));
+    pintar();
+  }, { passive: false });
+  const largar = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!puxa) return;
+    if (d < PTR_LIMIAR) { fim(); return; }
+    ocupado = true;
+    el.classList.add('solta', 'roda'); d = 56; pintar();
+    try { await carregarTudo(true); } finally { ocupado = false; fim(); }
+  };
+  document.addEventListener('touchend', largar);
+  document.addEventListener('touchcancel', largar);
+  // O Safari amplia com a pinça mesmo com user-scalable=no: trava-se aqui.
+  // (O mapa não usa estes eventos: amplia na mesma.)
+  ['gesturestart', 'gesturechange'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
 }
 function arrancarApp() {
   if (_arrancou) return;
@@ -1285,6 +1327,7 @@ function arrancarApp() {
   if (!/^#(dia|vivo|avisos|mais)/.test(location.hash)) DIA = diaPorDefeito();
   irParaHash();
   renderAtual();
+  iniciarPuxar();
   atualizarTudo(false);
   // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
   // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
