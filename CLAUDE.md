@@ -21,8 +21,8 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · NOTIFICAÇÕES
-  PUSH · ARRANQUE.
+  ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · ASSISTENTE IA ·
+  NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
 - `sw.js` — service worker: rede primeiro para html/js/css, cache para o
   resto (e para `vendor/`); os mosaicos do mapa numa cache à parte
@@ -33,6 +33,9 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `db/plano-inicial.sql` — a proposta de plano (só insere com o plano vazio).
 - `db/vigia-cron.sql` — o pg_cron que chama a vigia de 5 em 5 minutos.
 - `supabase/functions/disney-vigia/index.ts` — a Edge Function "vigia".
+- `supabase/functions/disney-ia/` — a Edge Function da IA (`index.ts` +
+  `deno.json` com o SDK da Anthropic e o zod).
+- `db/ia_uso.sql` — a `disney-ia` no catálogo do registo central de IA.
 
 ## Login
 Como na Garrafeira/SplitBill: **Entrar com Google** (`/auth/v1/authorize?
@@ -82,6 +85,31 @@ MCP do Supabase).
 
 O cron corre de 8 a 14 de dezembro; depois da viagem:
 `SELECT cron.unschedule('disney-vigia');`.
+
+## A IA (`disney-ia`)
+Botão ✨ IA no topo → folha "Rever o plano": escreve-se ou dita-se o que se
+passa ("vou agora ao…", "estamos atrasados", uma ideia) e a função propõe
+AJUSTES ao plano desse dia (mover, tirar, trocar, acrescentar). Nada muda
+sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
+- A função monta o contexto com dados frescos: o plano do dia (BD), o ao vivo
+  e os horários (api.themeparks.wiki) e a chuva (open-meteo). A app manda o
+  texto, o dia, a posição (só se for hoje e o GPS já estiver autorizado), os
+  sítios no mapa (`posDe`, `LOCS.m`, `SITIOS`) e `CRIANCA`/`FROZEN`/`PRINCESAS`.
+- Valida tudo antes de devolver: não mexe nos fixos (voos, ir e vir de Orly,
+  malas, check-in/out, dia em Lisboa, as três refeições marcadas), não põe
+  nada em cima deles nem no passado, e só acrescenta atrações dos candidatos
+  (as de `CRIANCA`) e espetáculos.
+- Dois motores à escolha (na folha ou em Mais; `dl_ia_motor`): Gemini Flash
+  (`GEMINI_API_KEY`; mesma escolha de modelo do PlanoFerias) ou Claude Haiku
+  (`ANTHROPIC_API_KEY`; structured outputs). Secrets partilhados.
+- Registo do gasto: cada pedido (ok ou erro) vai para `ia_uso.registos` (app
+  `disney`, funcao `disney-ia`, funcionalidade `rever`; o painel é o
+  AI-API-Control). Nunca guarda o texto do pedido. Sem limite de uso.
+- `verify_jwt` ligado; só entra quem está em `allowed_users`. A service role
+  também entra (testes via `pg_net`, `quem` fica nulo); com `so_contexto: true`
+  devolve só o contexto, sem chamar a IA nem registar.
+- Publicar: `supabase functions deploy disney-ia` (ou pelo MCP do Supabase,
+  com `index.ts` e `deno.json`).
 
 ## O mapa
 O separador Plano tem duas vistas (Agenda | Mapa, guardada em `dl_vista`).

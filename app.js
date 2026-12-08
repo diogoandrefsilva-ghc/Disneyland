@@ -8,13 +8,14 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 5;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 6;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
 const SB_SCHEMA = 'disney';
 const SESSION_KEY = 'disney_sb_session';
 const FN_VIGIA = SB_URL + '/functions/v1/disney-vigia';
+const FN_IA = SB_URL + '/functions/v1/disney-ia';
 const TP_API = 'https://api.themeparks.wiki/v1';
 const TZ = 'Europe/Paris';
 
@@ -991,6 +992,10 @@ function renderMais() {
     <div class="info-l"><span>✨</span><div><b>Extra Magic Time</b><small>Hóspedes dos hotéis Disney entram às 8:00; os parques abrem às 9:00</small></div></div>
     <div class="info-l"><span>📲</span><div><b>App oficial Disneyland Paris</b><small>Para as filas virtuais (Princess Pavilion; Rencontre Royale com a Anna e a Elsa) e o Premier Access</small></div></div>
   </div>`;
+  html += `<div class="card"><h3>✨ Assistente IA</h3>
+    <p class="mu pequeno">O botão ✨ IA, no topo, pede propostas de ajuste ao plano do dia: escreves ou ditas o que se passa e aceitas só o que quiseres. Cada pedido custa uma fração de cêntimo e fica registado no AI-API-Control.</p>
+    ${segMotor()}
+    ${IA_ULTIMO ? `<p class="mu pequeno">Último pedido: ${esc([IA_ULTIMO.modelo, custoTxt(IA_ULTIMO.custo_eur), haQuanto(IA_ULTIMO.at)].filter(Boolean).join(' · '))}</p>` : ''}</div>`;
   html += `<div class="card"><h3>Notificações</h3><div id="cfg-push" class="push-card"></div>
     <div class="botoes"><button type="button" class="btn-sec" onclick="pushTeste()">Enviar teste</button>
     <button type="button" class="btn-sec" onclick="verificarAgora()">Verificar agora</button></div></div>`;
@@ -1171,6 +1176,230 @@ async function apagarItem(id) {
     PLANO = PLANO.filter((x) => x.id !== id); lsSet('dl_plano', PLANO);
     fecharFolha(); renderAtual();
   } catch (e) { toast('Não apagou: ' + e.message, 1); }
+}
+
+/* ── ASSISTENTE IA (disney-ia) ───────────────────────────────────────────
+   Diz-se o que se passa ("vou agora ao…", "estamos atrasados") ou o que se
+   quer fazer, e a Edge Function disney-ia propõe AJUSTES ao plano do dia
+   (com o plano, o ao vivo, os horários e a chuva). Nada muda sozinho: cada
+   proposta aceita-se ou ignora-se aqui, e só então se grava no plano.
+   O motor (Gemini Flash ou Claude Haiku) escolhe-se aqui ou em Mais; o gasto
+   fica no registo central (AI-API-Control). */
+const IA_MOTORES = { gemini: 'Gemini Flash', claude: 'Claude Haiku' };
+const IA_ATALHOS = {
+  agora: ['📍', 'Vou agora ao…', 'Vou agora ao '],
+  atrasados: ['⏰', 'Estamos atrasados', 'Estamos atrasados uns 30 minutos.'],
+  chuva: ['🌧️', 'Está a chover', 'Está a chover. '],
+  sesta: ['😴', 'Ela adormeceu', 'Ela adormeceu no carrinho. '],
+};
+const IA_ACOES = { mover: ['🕐', 'Mudar a hora'], remover: ['🗑️', 'Tirar'], trocar: ['🔁', 'Trocar'], adicionar: ['➕', 'Acrescentar'] };
+let IA_MOTOR = lsGet('dl_ia_motor', 'gemini');
+let IA_ULTIMO = lsGet('dl_ia_ultimo', null);   // { modelo, custo_eur, ms, at }
+const IA = { dia: null, atalho: 'livre', txt: '', a_pedir: false, res: null, estado: {} };
+
+function iaMotor(m) {
+  if (!IA_MOTORES[m]) return;
+  IA_MOTOR = m; lsSet('dl_ia_motor', m);
+  document.querySelectorAll('.seg.ia-motor button').forEach((b) => b.classList.toggle('on', b.dataset.m === m));
+}
+const segMotor = () => `<div class="seg ia-motor">${Object.entries(IA_MOTORES).map(([k, n]) =>
+  `<button type="button" data-m="${k}" class="${IA_MOTOR === k ? 'on' : ''}" onclick="iaMotor('${k}')">${n}</button>`).join('')}</div>`;
+const custoTxt = (c) => (c == null ? '' : c < 0.01 ? `${(c * 100).toFixed(2).replace('.', ',')} cêntimos` : `${c.toFixed(3).replace('.', ',')} €`);
+
+function abrirIA() {
+  // O dia é o que está aberto no Plano; as propostas por decidir de outro dia
+  // ficam até se decidirem (ou se escolher outro dia aqui).
+  const alvo = TAB === 'dia' && DIA ? DIA : (IA.dia || diaPorDefeito());
+  const pendentes = IA.res && (IA.res.propostas || []).some((_, i) => !IA.estado[i]);
+  if (IA.dia !== alvo && !pendentes && !IA.a_pedir) { IA.dia = alvo; IA.res = null; IA.estado = {}; }
+  abrirFolha(`<div class="ia-cab"><h3>✨ Rever o plano</h3><button type="button" class="btn-x" aria-label="Fechar" onclick="fecharFolha()">✕</button></div>
+    <p class="mu pequeno">Diz o que se passa ou o que querem fazer. A IA propõe mudanças ao plano do dia; só muda o que aceitares.</p>
+    <div class="chips dias ia-dias">${DIAS.map((d) => `<button type="button" class="chip${d === IA.dia ? ' on' : ''}${d === agoraEm(TZ).data ? ' hoje' : ''}" onclick="iaDia('${d}')">${diaCurto(d)}</button>`).join('')}</div>
+    <div class="chips ia-atalhos">${Object.entries(IA_ATALHOS).map(([k, [ic, n]]) =>
+      `<button type="button" class="chip${IA.atalho === k ? ' on' : ''}" data-a="${k}" onclick="iaAtalho('${k}')">${ic} ${n}</button>`).join('')}</div>
+    <textarea id="ia-txt" rows="3" maxlength="1500" placeholder="Ex.: Estava a pensar ver o desfile e ir à Frozen depois do almoço. (No teclado do iPhone, o 🎤 dita.)" oninput="IA.txt=this.value;if(!this.value.trim())iaAtalho('livre',1)">${esc(IA.txt)}</textarea>
+    ${segMotor()}
+    <div class="botoes"><button type="button" id="ia-pedir" class="btn-pri ia-pedir" onclick="iaPedir()"${IA.a_pedir ? ' disabled' : ''}>${IA.a_pedir ? '<i class="ia-roda"></i> A pensar…' : '✨ Pedir propostas'}</button></div>
+    <div id="ia-res">${iaResultadoHtml()}</div>`);
+}
+function iaDia(d) {
+  if (d === IA.dia) return;
+  IA.dia = d; IA.res = null; IA.estado = {};
+  abrirIA();
+}
+function iaAtalho(k, soMarcar) {
+  IA.atalho = k;
+  document.querySelectorAll('.ia-atalhos .chip').forEach((b) => b.classList.toggle('on', b.dataset.a === k));
+  if (soMarcar || !IA_ATALHOS[k]) return;
+  const t = $('ia-txt');
+  t.value = IA.txt = IA_ATALHOS[k][2];
+  t.focus();
+  t.setSelectionRange(t.value.length, t.value.length);
+}
+
+// O que vai no pedido: o texto, o dia, onde estão (se o telemóvel já deixou
+// e é hoje), os sítios no mapa dos itens e das atrações (os do mapa da app)
+// e a lista das atrações próprias para ela.
+async function iaPosicao() {
+  if (IA.dia !== agoraEm(TZ).data) return null;
+  if (GEO.pos) return GEO.pos;
+  try {
+    const st = await navigator.permissions?.query({ name: 'geolocation' });
+    if (!st || st.state !== 'granted') return null;
+    return await new Promise((ok) => navigator.geolocation.getCurrentPosition(
+      (p) => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 5000, maximumAge: 120000 }));
+  } catch (e) { return null; }
+}
+const noResort = (p) => p && p[0] >= 48 && p[0] <= 49.5 && p[1] >= 2 && p[1] <= 3.5;
+const p5 = (p) => [+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)];
+async function iaCorpo(pedido) {
+  await carregarLocais();
+  const sitios = {};
+  for (const it of PLANO.filter((i) => i.dia === IA.dia)) { const p = posDe(it); if (p && noResort(p.p)) sitios[it.id] = p5(p.p); }
+  const locs = {};
+  for (const [k, v] of Object.entries(LOCS.m).slice(0, 560)) if (noResort(v)) locs[k] = p5(v);
+  for (const [k, v] of Object.entries(SITIOS)) locs[k] = [v[0], v[1]];
+  const pos = await iaPosicao();
+  return {
+    motor: IA_MOTOR, dia: IA.dia, pedido, atalho: IA.atalho, posicao: noResort(pos) ? p5(pos) : null,
+    sitios, locs, crianca: CRIANCA, frozen: [...FROZEN], princesas: [...PRINCESAS],
+  };
+}
+async function iaPedir() {
+  const t = $('ia-txt');
+  const pedido = (t ? t.value : IA.txt).trim();
+  if (!pedido) { toast('Escreve (ou dita) o que se passa.', 1); t?.focus(); return; }
+  if (IA.a_pedir) return;
+  IA.txt = pedido; IA.a_pedir = true; IA.res = null; IA.estado = {};
+  t?.blur();
+  const b = $('ia-pedir');
+  if (b) { b.disabled = true; b.innerHTML = '<i class="ia-roda"></i> A pensar…'; }
+  const res = $('ia-res');
+  if (res) res.innerHTML = `<p class="mu pequeno ia-espera">A ver o plano, as filas e a chuva com o ${esc(IA_MOTORES[IA_MOTOR])}… (5–15 s)</p>`;
+  try {
+    const corpo = await iaCorpo(pedido);
+    const r = await sbFetch(FN_IA, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify(corpo) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'a função disney-ia ainda não está publicada' : (d.error || 'HTTP ' + r.status));
+    IA.res = Object.assign(d, { dia: corpo.dia });
+    IA_ULTIMO = { modelo: d.modelo, custo_eur: d.custo_eur, ms: d.ms, at: Date.now() };
+    lsSet('dl_ia_ultimo', IA_ULTIMO);
+  } catch (e) {
+    IA.res = { erro: e instanceof TypeError ? 'Sem rede. Tenta outra vez quando houver.' : e.message };
+  } finally {
+    IA.a_pedir = false;
+  }
+  if (!$('folha').hidden && $('ia-res')) {
+    const bb = $('ia-pedir');
+    if (bb) { bb.disabled = false; bb.textContent = '✨ Pedir outra vez'; }
+    $('ia-res').innerHTML = iaResultadoHtml();
+    $('ia-res').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else if (IA.res && !IA.res.erro) {
+    toast('✨ A IA já respondeu: toca em ✨ IA para ver.');
+  }
+}
+
+function iaPropostaHtml(p, i) {
+  const [ic, nome] = IA_ACOES[p.acao] || ['•', p.acao];
+  const st = IA.estado[i];
+  const a = p.antes;
+  const hAntes = a && a.hora ? h0(a.hora) : '';
+  let corpo = '';
+  if (p.acao === 'mover') corpo = `<b>${esc(a.titulo)}</b><span class="ia-horas">${hAntes || '—'} → <b>${h0(p.hora)}</b></span>`;
+  else if (p.acao === 'remover') corpo = `<s>${esc(a.titulo)}</s>${hAntes ? `<span class="ia-horas">${hAntes}</span>` : ''}`;
+  else if (p.acao === 'trocar') corpo = `<s>${esc(a.titulo)}</s> → <b>${esc(p.titulo)}</b>${p.hora ? `<span class="ia-horas">${hAntes || '—'} → <b>${h0(p.hora)}</b></span>` : hAntes ? `<span class="ia-horas">${hAntes}</span>` : ''}`;
+  else corpo = `<b>${esc(p.titulo)}</b><span class="ia-horas"><b>${h0(p.hora)}</b>${p.parque && LOCAIS[p.parque] ? ' · ' + esc(LOCAIS[p.parque]) : ''}</span>`;
+  const fav = p.entidade_id ? favDe(p.entidade_id) : '';
+  const bts = st === 'ok' ? '<span class="ia-st ok">✓ Feito</span>'
+    : st === 'nao' ? '<span class="ia-st">Ignorada</span>'
+    : st === 'a' ? '<span class="ia-st">A gravar…</span>'
+    : `<button type="button" class="btn-sec" onclick="iaIgnorar(${i})">Ignorar</button><button type="button" class="btn-pri" onclick="iaAceitar(${i})">Aceitar</button>`;
+  return `<div class="ia-prop${st ? ' ' + st : ''}" id="ia-p${i}">
+    <div class="ia-prop-tit"><span class="ia-ic">${ic}</span><small>${nome}</small></div>
+    <div class="ia-prop-corpo">${corpo}${fav ? ` <span class="fav">${fav}</span>` : ''}</div>
+    ${p.motivo ? `<p class="ia-motivo">${esc(p.motivo)}</p>` : ''}
+    <div class="ia-prop-bts">${bts}</div></div>`;
+}
+function iaResultadoHtml() {
+  const r = IA.res;
+  if (!r) return '';
+  if (r.erro) return `<div class="ia-erro">⚠️ ${esc(r.erro)}</div>`;
+  let h = r.resumo ? `<div class="ia-resumo">${esc(r.resumo)}</div>` : '';
+  if (r.avisos && r.avisos.length) h += `<ul class="ia-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`;
+  const ps = r.propostas || [];
+  if (!ps.length) h += '<p class="mu pequeno">Sem mudanças propostas.</p>';
+  h += ps.map(iaPropostaHtml).join('');
+  const porDecidir = ps.filter((_, i) => !IA.estado[i]).length;
+  if (porDecidir > 1) h += `<div class="botoes"><button type="button" class="btn-pri" onclick="iaAceitarTodas()">Aceitar todas (${porDecidir})</button></div>`;
+  const info = [r.modelo, custoTxt(r.custo_eur), r.ms ? (r.ms / 1000).toFixed(1).replace('.', ',') + ' s' : '']
+    .filter(Boolean).join(' · ');
+  return h + `<p class="rodape">${esc(info)}</p>`;
+}
+function iaRepintar() { if (!$('folha').hidden && $('ia-res')) $('ia-res').innerHTML = iaResultadoHtml(); }
+function iaIgnorar(i) { IA.estado[i] = 'nao'; iaRepintar(); }
+
+// Grava uma proposta no plano. A hora de fim, se havia, anda com a hora.
+function somarMin(hm, d) {
+  const m = Math.min(23 * 60 + 59, Math.max(0, hm2min(hm) + d));
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+async function iaGravar(p) {
+  const it = p.item_id != null ? PLANO.find((x) => x.id === p.item_id) : null;
+  if (p.acao !== 'adicionar' && !it) throw new Error('esse item já não está no plano');
+  const nota = p.motivo ? '✨ ' + p.motivo : null;
+  if (p.acao === 'remover') {
+    await sbReq('DELETE', `plano?id=eq.${it.id}`, undefined, { Prefer: 'return=minimal' });
+    PLANO = PLANO.filter((x) => x.id !== it.id);
+    return;
+  }
+  let r;
+  if (p.acao === 'adicionar') {
+    r = await sbReq('POST', 'plano', {
+      dia: IA.res.dia, hora: p.hora, fuso: 'Europe/Paris', titulo: p.titulo, tipo: p.tipo || 'outro',
+      parque: p.parque || null, entidade_id: p.entidade_id || null, nota,
+    }, { Prefer: 'return=representation' });
+    if (r && r[0]) PLANO.push(r[0]);
+  } else {
+    const d = {};
+    if (p.hora) {
+      d.hora = p.hora;
+      if (it.fim && it.hora) d.fim = somarMin(hhmm(it.fim), hm2min(p.hora) - hm2min(it.hora));
+    }
+    if (p.acao === 'trocar') {
+      Object.assign(d, { titulo: p.titulo, tipo: p.tipo || it.tipo, parque: p.parque || it.parque, entidade_id: p.entidade_id || null });
+      if (p.titulo !== it.titulo) Object.assign(d, { nota, lat: null, lng: null, fim: null });
+    }
+    r = await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=representation' });
+    const k = PLANO.findIndex((x) => x.id === it.id);
+    if (k >= 0 && r && r[0]) PLANO[k] = r[0];
+  }
+}
+async function iaAceitar(i, emLote) {
+  const p = IA.res && IA.res.propostas && IA.res.propostas[i];
+  if (!p || IA.estado[i]) return true;
+  IA.estado[i] = 'a'; iaRepintar();
+  try {
+    await iaGravar(p);
+    IA.estado[i] = 'ok';
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    if (!emLote) { DIA = IA.res.dia; renderAtual(); }
+    return true;
+  } catch (e) {
+    delete IA.estado[i];
+    toast('Não gravou: ' + (e instanceof TypeError ? 'sem rede' : e.message), 1);
+    return false;
+  } finally { iaRepintar(); }
+}
+async function iaAceitarTodas() {
+  const ps = (IA.res && IA.res.propostas) || [];
+  let n = 0;
+  for (let i = 0; i < ps.length; i++) {
+    if (IA.estado[i]) continue;
+    if (!(await iaAceitar(i, true))) break;
+    n++;
+  }
+  DIA = IA.res.dia; renderAtual();
+  if (n) toast(`✓ ${n} mudança${n > 1 ? 's' : ''} no plano`);
 }
 
 /* ── NOTIFICAÇÕES PUSH ───────────────────────────────────────────────────
