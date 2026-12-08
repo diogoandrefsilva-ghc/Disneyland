@@ -20,11 +20,15 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
   ver atração).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
-  AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · ECRÃ AO VIVO ·
-  ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · NOTIFICAÇÕES PUSH · ARRANQUE.
+  AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
+  ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM · NOTIFICAÇÕES
+  PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
 - `sw.js` — service worker: rede primeiro para html/js/css, cache para o
-  resto; recebe os push e abre a app no sítio do aviso.
+  resto (e para `vendor/`); os mosaicos do mapa numa cache à parte
+  (`disneyland-mapa`, até 800); recebe os push e abre a app no sítio do aviso.
+- `vendor/leaflet/` — Leaflet 1.9.4 (BSD-2), copiado tal e qual; só se
+  carrega quando se abre um mapa.
 - `db/disney.sql` — schema, funções, RLS (idempotente).
 - `db/plano-inicial.sql` — a proposta de plano (só insere com o plano vazio).
 - `db/vigia-cron.sql` — o pg_cron que chama a vigia de 5 em 5 minutos.
@@ -39,6 +43,8 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
   `parque` (`dlp`/`daw`/`hotel`/`aeroporto`), `entidade_id` (id da
   api.themeparks.wiki: é o que dá o estado ao vivo e os avisos),
   `lembrar_min` (lembrete push X min antes), `feito`.
+  `lat`/`lng`: o sítio no mapa quando escolhido à mão (senão vem da
+  atração ligada).
 - `disney.avisos` — histórico do que a vigia mandou; `chave` UNIQUE impede
   o mesmo aviso duas vezes.
 - `disney.estado` — memória da vigia (`vigia`) e a última volta (`ultima`).
@@ -69,6 +75,18 @@ MCP do Supabase).
 
 O cron corre de 8 a 14 de dezembro; depois da viagem:
 `SELECT cron.unschedule('disney-vigia');`.
+
+## O mapa
+O separador Plano tem duas vistas (Agenda | Mapa, guardada em `dl_vista`).
+O mapa é Leaflet com os mosaicos do OpenStreetMap (`tile.openstreetmap.org`,
+com `crossOrigin` para a cache do SW). O sítio de cada item, por ordem:
+`lat`/`lng` do item → `SITIOS` (palcos e sítios de espetáculos postos à
+mão, em CONFIG: são aproximados) → `location` da atração/restaurante em
+`/children` da api.themeparks.wiki (guardado uma semana em `dl_locs`; o
+ponto genérico 48.86872, 2.781826 ignora-se) → o hotel. Os itens `reserva`
+(fila virtual na app oficial) não vão ao mapa. Os marcadores juntam-se
+quando ficariam a menos de 30 px ao zoom atual e separam-se ao aproximar.
+Na folha do item há um mapa pequeno para escolher/acertar o sítio.
 
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no

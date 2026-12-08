@@ -2,9 +2,14 @@
 //
 // REGRA: se mexeres em app.js, style.css ou index.html, SOBE o CACHE_NAME e,
 // no mesmo commit, o APP_BUILD do app.js e o data-build do <body>.
-const CACHE_NAME = 'disneyland-v2';
+const CACHE_NAME = 'disneyland-v3';
+// Os mosaicos do mapa (OpenStreetMap) que já se viram: numa cache à parte,
+// que passa de versão para versão, para o mapa abrir sem rede no parque.
+const CACHE_MAPA = 'disneyland-mapa';
+const MAX_MOSAICOS = 800;
 const ESSENCIAL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json',
-  'apple-touch-icon.png', 'icone-claro.png', 'icone-badge.png'];
+  'apple-touch-icon.png', 'icone-claro.png', 'icone-badge.png',
+  'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE_NAME).then((c) => Promise.all(ESSENCIAL.map((u) =>
@@ -16,7 +21,7 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) =>
-    Promise.all(keys.map((k) => (k !== CACHE_NAME ? caches.delete(k) : null)))));
+    Promise.all(keys.map((k) => (k !== CACHE_NAME && k !== CACHE_MAPA ? caches.delete(k) : null)))));
   self.clients.claim();
 });
 
@@ -42,12 +47,29 @@ function semResposta(req) {
   return new Response('', { status: 503, statusText: 'Offline' });
 }
 
+// Cache-first: um mosaico não muda de um dia para o outro (e a política do
+// OpenStreetMap pede isso mesmo). A cache não cresce para lá de MAX_MOSAICOS.
+let _guardados = 0;
+function mosaico(req) {
+  return caches.open(CACHE_MAPA).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => {
+    if (res && res.ok) {
+      c.put(req, res.clone());
+      if (++_guardados % 50 === 0) {
+        c.keys().then((ks) => Promise.all(ks.slice(0, Math.max(0, ks.length - MAX_MOSAICOS)).map((k) => c.delete(k))));
+      }
+    }
+    return res;
+  }))).catch(() => new Response('', { status: 503, statusText: 'Offline' }));
+}
+
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
+  if (url.hostname === 'tile.openstreetmap.org') { e.respondWith(mosaico(e.request)); return; }
   if (url.origin !== self.location.origin) return;   // Supabase, themeparks, meteo: sempre pela rede
-  // Network-first para o HTML, o JS e o CSS (andam sempre juntos).
-  if (url.pathname.endsWith('/') || /\.(html|js|css)$/.test(url.pathname)) {
+  // Network-first para o HTML, o JS e o CSS (andam sempre juntos) — menos o
+  // que está em vendor/, que não muda: esse vai ao cache-first lá de baixo.
+  if (!url.pathname.includes('/vendor/') && (url.pathname.endsWith('/') || /\.(html|js|css)$/.test(url.pathname))) {
     e.respondWith(
       fetch(e.request.url, { cache: 'no-store' })
         .then((res) => {
@@ -59,7 +81,7 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // Cache-first para o resto (ícones, manifest).
+  // Cache-first para o resto (ícones, manifest, vendor/).
   e.respondWith(daCache(e.request).then((cached) => cached || fetch(e.request).then((res) => {
     if (res && res.status === 200) { const c = res.clone(); caches.open(CACHE_NAME).then((x) => x.put(e.request, c)); }
     return res;

@@ -3,11 +3,12 @@
    as funções têm de ser globais. Secções (grep pelo título):
    CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS (plano, avisos) ·
    AO VIVO (themeparks.wiki) · METEOROLOGIA (open-meteo) · NAVEGAÇÃO ·
-   ECRÃ DO PLANO · ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM ·
+   ECRÃ DO PLANO · MAPA DO PLANO · ECRÃ AO VIVO · ECRÃ AVISOS · ECRÃ MAIS ·
+   FOLHA DO ITEM ·
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 2;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 3;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -27,6 +28,28 @@ const METEO_URL = 'https://api.open-meteo.com/v1/forecast?latitude=48.8722&longi
   + '&hourly=precipitation_probability,precipitation,temperature_2m,weather_code'
   + '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,sunset'
   + '&timezone=Europe%2FParis&start_date=2026-12-09&end_date=2026-12-14';
+
+// O mapa: mosaicos do OpenStreetMap; o Leaflet está em vendor/ e só carrega
+// quando se abre um mapa. RESORT é o retângulo do Adventure World ao hotel.
+const MAPA_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const RESORT = [[48.8628, 2.7705], [48.8760, 2.7935]];
+const HOTEL_POS = [48.87443, 2.79197];          // Disney Hotel Cheyenne
+// A api.themeparks.wiki dá o sítio das atrações e dos restaurantes, mas muitos
+// espetáculos vêm sem sítio ou num ponto genérico a leste dos parques
+// (PONTO_GENERICO, que se ignora). Estes ficam onde acontecem — à mão, por
+// isso aproximados; cada item pode mudar o seu na folha (toca no mapa).
+const PONTO_GENERICO = [48.86872, 2.781826];
+const SITIOS = {
+  '33abfdae-8cbc-4d10-bde7-5a72d3ba3e12': [48.87205, 2.77770, 'Main Street (o desfile passa aqui)'],
+  'f536a088-893e-46a4-be13-8a7e80fd4c29': [48.87125, 2.77890, 'Town Square'],
+  'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87345, 2.77605, 'Castle Stage, atrás do castelo'],
+  '000d0808-5322-4e37-81b4-1ede6118007e': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
+  'c33ca364-5b9b-45f9-813e-8d0f820fdd18': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
+  'fd48752c-80dc-4993-aff2-3d6ea33593e4': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
+  'c122d2e4-7fb7-4360-bb73-f0dc37a38179': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
+  'fac316ef-3349-452c-b69e-775d8cb90d42': [48.86435, 2.77385, 'Arendelle (World of Frozen)'],
+  '9d20895f-b80c-48c1-8e74-0e153b762b37': [48.86400, 2.77325, 'Castelo de Arendelle'],
+};
 
 const TIPOS = {
   voo: ['✈️', 'Voo'], transporte: ['🚌', 'Transporte'], hotel: ['🏨', 'Hotel'],
@@ -426,6 +449,7 @@ let VIVO_P = 'daw';      // o parque aberto no Ao vivo
 let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
 function tab(t, semScroll) {
   TAB = t;
+  if (t !== 'dia') pararGeo();
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('on', s.id === 's-' + t));
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === t));
   if (t === 'avisos') { lsSet('dl_avisos_vistos', AVISOS[0]?.id || 0); pintarBadge(); }
@@ -471,6 +495,14 @@ function renderDia() {
 
   html += '<div class="chips dias">' + DIAS.map((d) =>
     `<button type="button" class="chip${d === DIA ? ' on' : ''}${d === hoje ? ' hoje' : ''}" onclick="escolherDia('${d}')">${diaCurto(d)}</button>`).join('') + '</div>';
+
+  html += `<div class="seg vista">${[['agenda', '🗓️ Agenda'], ['mapa', '🗺️ Mapa']].map(([v, t]) =>
+    `<button type="button" class="${VISTA === v ? 'on' : ''}" onclick="mudarVista('${v}')">${t}</button>`).join('')}</div>`;
+  if (VISTA === 'mapa') {
+    $('s-dia').innerHTML = html + '<div id="mapa-slot" class="mapa-slot"></div>' + listaMapa(DIA === hoje);
+    montarMapa();
+    return;
+  }
 
   if (faltam > 0) {
     html += `<div class="card contagem"><b>${faltam === 1 ? 'É amanhã! ✨' : `Faltam ${faltam} dias ✨`}</b>`
@@ -521,8 +553,8 @@ function renderDia() {
   $('s-dia').innerHTML = html;
 }
 
-function cartaoItem(it, eHoje) {
-  const [ic] = TIPOS[it.tipo] || TIPOS.outro;
+// O estado ao vivo de um item: espera/estado da atração, sessões do espetáculo.
+function pillsVivo(it, eHoje) {
   const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
   const pills = [];
   if (e && e.entityType === 'ATTRACTION') {
@@ -542,6 +574,11 @@ function cartaoItem(it, eHoje) {
         `<i class="${hm2min(t) < ag ? 'passou' : ''}">${h0(t)}</i>`).join(' · ')}</span>`);
     } else if (e.status === 'CLOSED') pills.push('<span class="pill">sem sessões hoje (ainda?)</span>');
   }
+  return pills;
+}
+function cartaoItem(it, eHoje) {
+  const [ic] = TIPOS[it.tipo] || TIPOS.outro;
+  const pills = pillsVivo(it, eHoje);
   if (it.hora && it.fuso !== 'Europe/Lisbon' && it.parque !== 'aeroporto') {
     const m = meteoHora(it.dia, Math.floor(hm2min(it.hora) / 60));
     if (m && m.p >= 50 && m.mm >= 0.1) pills.push(`<span class="pill chuva">🌧️ ${m.p}%</span>`);
@@ -569,6 +606,272 @@ async function marcarFeito(id) {
   it.feito = !it.feito; renderDia();
   try { await sbReq('PATCH', `plano?id=eq.${id}`, { feito: it.feito }, { Prefer: 'return=minimal' }); lsSet('dl_plano', PLANO); }
   catch (e) { it.feito = !it.feito; renderDia(); toast('Não gravou: ' + e.message, 1); }
+}
+
+/* ── MAPA DO PLANO ───────────────────────────────────────────────────────
+   O plano do dia num mapa. O sítio de cada item, por esta ordem: o que se
+   escolheu à mão (lat/lng na BD) → SITIOS → a atração ou o restaurante na
+   api.themeparks.wiki (/children, guardado uma semana) → o hotel. Os pedidos
+   de fila virtual (tipo `reserva`) fazem-se na app oficial, onde quer que
+   estejam: não vão ao mapa (a não ser que se lhes escolha um sítio).
+   O mapa é UM só (MAPA, dentro de MAPA_W): cada renderDia muda-o de sítio
+   para o novo #mapa-slot, sem perder o zoom nem a posição. */
+let VISTA = lsGet('dl_vista', 'agenda');   // agenda | mapa
+let LOCS = lsGet('dl_locs', { at: 0, m: {} });
+let MAPA = null, MAPA_W = null, MAPA_CAMADA = null, MAPA_DIA = null, MAPA_ASSIN = '', MAPA_ABERTO = null;
+let MAPA_MK = {};          // id do item → marcador
+const GEO = { id: null, pos: null, mk: null, circ: null, centrou: false };
+
+async function carregarLocais() {
+  if (Object.keys(LOCS.m).length && Date.now() - LOCS.at < 7 * 86400000) return false;
+  try {
+    const rs = await Promise.all(['dlp', 'daw'].map((c) => fetchCom(`${TP_API}/entity/${PARQUES[c].id}/children`)
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })));
+    const m = {};
+    for (const r of rs) for (const c of r.children || []) {
+      const l = c.location;
+      if (!l || l.latitude == null || l.longitude == null) continue;
+      if (Math.abs(l.latitude - PONTO_GENERICO[0]) < 1e-5 && Math.abs(l.longitude - PONTO_GENERICO[1]) < 1e-5) continue;
+      m[c.id] = [l.latitude, l.longitude];
+    }
+    LOCS = { at: Date.now(), m }; lsSet('dl_locs', LOCS);
+    return true;
+  } catch (e) { return false; }
+}
+function posDe(it) {
+  if (it.lat != null && it.lng != null) return { p: [it.lat, it.lng], nome: (it.parque && LOCAIS[it.parque]) || 'sítio escolhido' };
+  if (it.tipo === 'reserva') return null;
+  if (it.entidade_id) {
+    const s = SITIOS[it.entidade_id];
+    if (s) return { p: [s[0], s[1]], nome: s[2] };
+    const l = LOCS.m[it.entidade_id];
+    if (l) return { p: l, nome: ENT.get(it.entidade_id)?.name || LOCAIS[it.parque] || '' };
+  }
+  if (it.parque === 'hotel') return { p: HOTEL_POS, nome: 'Hotel Cheyenne' };
+  return null;
+}
+
+let _leaflet = null;
+function garantirLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (_leaflet) return _leaflet;
+  _leaflet = new Promise((ok, ko) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = 'vendor/leaflet/leaflet.css';
+    document.head.appendChild(l);
+    const s = document.createElement('script');
+    s.src = 'vendor/leaflet/leaflet.js';
+    s.onload = () => ok();
+    s.onerror = () => { _leaflet = null; ko(new Error('Leaflet')); };
+    document.head.appendChild(s);
+  });
+  return _leaflet;
+}
+const camadaMosaicos = (extra) => L.tileLayer(MAPA_TILES, Object.assign({
+  maxZoom: 19, crossOrigin: 'anonymous',   // CORS: o service worker guarda-os sem o peso das respostas opacas
+}, extra || {}));
+
+function mudarVista(v) {
+  VISTA = v; lsSet('dl_vista', v);
+  if (v !== 'mapa') pararGeo();
+  renderDia();
+}
+
+// Metros em linha reta entre dois pontos (chega para distâncias dentro do resort).
+function metros(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const x = (b[1] - a[1]) * r * Math.cos(((a[0] + b[0]) / 2) * r), y = (b[0] - a[0]) * r;
+  return Math.sqrt(x * x + y * y) * R;
+}
+// A pé, com uma criança: caminho ≈ 1,3 × a linha reta, a ~4 km/h.
+const minutosAPe = (m) => Math.max(1, Math.round((m * 1.3) / 67));
+
+function listaMapa(eHoje) {
+  const itens = PLANO.filter((i) => i.dia === DIA);
+  if (!itens.length) return '<div class="vazio">Nada planeado para este dia.</div>';
+  let antes = null;     // o último sítio com posição, para o tempo a pé
+  return '<div class="mapa-lista">' + itens.map((it, k) => {
+    const ps = posDe(it);
+    const e = eHoje && it.entidade_id ? ENT.get(it.entidade_id) : null;
+    let w = '';
+    if (e && e.entityType === 'ATTRACTION') {
+      const q = e.queue?.STANDBY?.waitTime;
+      if (e.status === 'OPERATING' && q != null) w = `<span class="ml-w">${q} min</span>`;
+      else if (e.status === 'DOWN') w = '<span class="ml-w mau">parada</span>';
+    }
+    let sub = 'sem sítio no mapa · toca para escolher';
+    if (ps) {
+      // "Peter Pan's Flight / Peter Pan's Flight" não diz nada: aí vai o parque.
+      const nome = ps.nome && it.titulo.toLowerCase().includes(ps.nome.toLowerCase().slice(0, 12))
+        ? (LOCAIS[it.parque] || '') : ps.nome;
+      const d = antes ? metros(antes, ps.p) : 0;
+      sub = esc(nome) + (d > 60 ? ` · 🚶 ~${minutosAPe(d)} min` : '');
+      antes = ps.p;
+    }
+    return `<button type="button" class="ml t-${esc(it.tipo)}${it.feito ? ' feito' : ''}${ps ? '' : ' sem'}" onclick="focarNoMapa(${it.id})">`
+      + `<span class="ml-n">${k + 1}</span><span class="ml-h">${it.hora ? h0(hhmm(it.hora)) : '—'}</span>`
+      + `<span class="ml-t"><b>${esc(it.titulo)}</b><small>${sub}</small></span>${w}</button>`;
+  }).join('') + '</div>';
+}
+
+async function montarMapa() {
+  try { await garantirLeaflet(); } catch (e) {
+    const sl = $('mapa-slot');
+    if (sl) sl.innerHTML = '<div class="vazio">O mapa precisa de rede da primeira vez que abre.</div>';
+    return;
+  }
+  const slot = $('mapa-slot');
+  if (!slot) return;                         // entretanto mudou de vista
+  if (!MAPA_W) {
+    MAPA_W = document.createElement('div');
+    MAPA_W.className = 'mapa-w';
+    MAPA_W.innerHTML = '<div class="mapa"></div><div class="mapa-bts">'
+      + '<button type="button" aria-label="Ver o dia todo" onclick="mapaEnquadrar()">⤢</button>'
+      + '<button type="button" aria-label="Onde estou" class="geo" onclick="mapaOndeEstou()">📍</button></div>';
+  }
+  slot.appendChild(MAPA_W);
+  if (!MAPA) {
+    MAPA = L.map(MAPA_W.firstChild, { zoomControl: false, minZoom: 14, maxBounds: [[48.845, 2.735], [48.895, 2.83]] });
+    camadaMosaicos({ attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(MAPA);
+    MAPA.attributionControl.setPrefix(false);
+    MAPA_CAMADA = L.layerGroup().addTo(MAPA);
+    MAPA.on('popupopen', (ev) => { MAPA_ABERTO = ev.popup._chave ?? null; });
+    MAPA.on('popupclose', () => { MAPA_ABERTO = null; });
+    MAPA.on('zoomend', () => desenharMarcadores(false));
+    MAPA.fitBounds(RESORT);
+  } else {
+    MAPA.invalidateSize();
+  }
+  const novoDia = MAPA_DIA !== DIA;
+  MAPA_DIA = DIA;
+  desenharMarcadores(novoDia);
+}
+
+// Junta os itens cujos marcadores se tapariam ao zoom atual (a menos de ~30 px):
+// de longe o castelo é um marcador "6·10·11", de perto separa-se. Cada grupo fica
+// no sítio do seu primeiro item; a rota segue a ordem do plano.
+const MK_JUNTAR_PX = 30;
+function gruposDoDia() {
+  const z = MAPA.getZoom();
+  const grupos = [], rota = [];
+  PLANO.filter((i) => i.dia === DIA).forEach((it, k) => {
+    const ps = posDe(it);
+    if (!ps) return;
+    const px = MAPA.project(ps.p, z);
+    let g = grupos.find((x) => x.px.distanceTo(px) < MK_JUNTAR_PX);
+    if (!g) { g = { p: ps.p, px, itens: [] }; grupos.push(g); }
+    g.itens.push({ it, n: k + 1, nome: ps.nome });
+    if (rota[rota.length - 1] !== g) rota.push(g);
+  });
+  return { grupos, rota };
+}
+const rotuloGrupo = (ns) => (ns.length <= 3 ? ns.join('·') : `${ns[0]}·${ns[1]} +${ns.length - 2}`);
+
+function desenharMarcadores(enquadrar) {
+  if (!MAPA) return;
+  if (enquadrar) mapaEnquadrar();
+  const agora = agoraEm(TZ);
+  const eHoje = DIA === agora.data;
+  const itens = PLANO.filter((i) => i.dia === DIA);
+  const prox = eHoje ? itens.find((i) => !i.feito && i.hora && minParis(i) >= agora.min - 15) : null;
+  const { grupos, rota } = gruposDoDia();
+  const desenho = grupos.map((g) => ({
+    g,
+    ids: g.itens.map((x) => x.it.id),
+    cls: `mk t-${g.itens[0].it.tipo}${g.itens.every((x) => x.it.feito) ? ' feito' : ''}${prox && g.itens.some((x) => x.it === prox) ? ' prox' : ''}`,
+    rot: rotuloGrupo(g.itens.map((x) => x.n)),
+    pop: popupGrupo(g, eHoje),
+  }));
+  // Só se redesenha o que mudou (o plano é redesenhado de minuto a minuto, e o zoom
+  // só mexe nos marcadores quando junta ou separa algum).
+  const assin = DIA + '|' + JSON.stringify(desenho.map((d) => [d.g.p, d.ids, d.cls, d.rot, d.pop]));
+  if (assin === MAPA_ASSIN) return;
+  MAPA_ASSIN = assin;
+  const reabrir = MAPA_ABERTO;          // o 1.º item do popup que estava aberto
+  MAPA_CAMADA.clearLayers(); MAPA_MK = {};
+  if (rota.length > 1) {
+    L.polyline(rota.map((g) => g.p), { color: '#3b2d6e', weight: 3, opacity: .5, dashArray: '1 8', lineCap: 'round', interactive: false })
+      .addTo(MAPA_CAMADA);
+  }
+  let abrir = null;
+  for (const d of desenho) {
+    const mk = L.marker(d.g.p, {
+      icon: L.divIcon({ className: 'mk-w', html: `<div class="${d.cls}">${d.rot}</div>`, iconSize: [0, 0] }),
+      zIndexOffset: d.cls.includes(' prox') ? 1000 : 0,
+      keyboard: false,
+    }).addTo(MAPA_CAMADA);
+    const pp = L.popup({ maxWidth: 260, minWidth: 200, closeButton: false, autoPanPadding: [16, 16] }).setContent(d.pop);
+    pp._chave = d.ids[0];
+    mk.bindPopup(pp);
+    for (const id of d.ids) MAPA_MK[id] = mk;
+    if (reabrir != null && d.ids.includes(reabrir)) abrir = mk;
+  }
+  if (abrir) setTimeout(() => abrir.openPopup(), 0);
+}
+
+function popupGrupo(g, eHoje) {
+  // Um sítio só: vai no topo. Sítios vizinhos juntos pelo zoom: cada item diz o seu.
+  const umSitio = g.itens.every((x) => x.nome === g.itens[0].nome);
+  return '<div class="pp">' + (umSitio ? `<small class="pp-sitio">📍 ${esc(g.itens[0].nome || '')}</small>` : '')
+    + g.itens.map(({ it, n, nome }) => {
+      const pills = pillsVivo(it, eHoje);
+      return `<div class="pp-it t-${esc(it.tipo)}${it.feito ? ' feito' : ''}" onclick="abrirItem(${it.id})">`
+        + `<span class="pp-n">${n}</span><div><b>${it.hora ? h0(hhmm(it.hora)) + ' · ' : ''}${esc(it.titulo)}</b>`
+        + (umSitio ? '' : `<small class="pp-sitio">📍 ${esc(nome || '')}</small>`)
+        + `${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}<span class="pp-abrir">Abrir ›</span></div></div>`;
+    }).join('') + '</div>';
+}
+
+function mapaEnquadrar() {
+  if (!MAPA) return;
+  const pts = PLANO.filter((i) => i.dia === DIA).map(posDe).filter(Boolean).map((x) => x.p);
+  // O hotel fica a 1 km dos parques: se houver parque que chegue, enquadra-se o parque.
+  const noParque = pts.filter((p) => !(p[0] === HOTEL_POS[0] && p[1] === HOTEL_POS[1]));
+  const usar = noParque.length >= 2 ? noParque : pts;
+  if (usar.length >= 2) MAPA.fitBounds(usar, { padding: [40, 40], maxZoom: 18 });
+  else if (usar.length === 1) MAPA.setView(usar[0], 17);
+  else MAPA.fitBounds(RESORT);
+}
+
+function focarNoMapa(id) {
+  const it = PLANO.find((x) => x.id === id);
+  const ps = it && posDe(it);
+  if (!ps || !MAPA) { abrirItem(id); return; }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  // O zoom pode separar o grupo: o popup abre-se no fim, já no marcador certo.
+  MAPA.once('moveend', () => { desenharMarcadores(false); MAPA_MK[id]?.openPopup(); });
+  MAPA.setView(ps.p, Math.max(MAPA.getZoom(), 17));
+}
+
+function mapaOndeEstou() {
+  if (!navigator.geolocation) { toast('Este telemóvel não dá a localização.', 1); return; }
+  if (GEO.pos && MAPA) MAPA.setView(GEO.pos, Math.max(MAPA.getZoom(), 17));
+  if (GEO.id != null) return;
+  GEO.centrou = false;
+  MAPA_W?.querySelector('.geo')?.classList.add('on');
+  GEO.id = navigator.geolocation.watchPosition((p) => {
+    GEO.pos = [p.coords.latitude, p.coords.longitude];
+    if (!MAPA) return;
+    const acc = Math.min(p.coords.accuracy || 30, 300);
+    if (!GEO.mk) {
+      GEO.circ = L.circle(GEO.pos, { radius: acc, stroke: false, fillColor: '#2f7cf6', fillOpacity: .15, interactive: false }).addTo(MAPA);
+      GEO.mk = L.circleMarker(GEO.pos, { radius: 7, color: '#fff', weight: 3, fillColor: '#2f7cf6', fillOpacity: 1, interactive: false }).addTo(MAPA);
+    } else { GEO.mk.setLatLng(GEO.pos); GEO.circ.setLatLng(GEO.pos).setRadius(acc); }
+    if (!GEO.centrou) {
+      GEO.centrou = true;
+      if (L.latLngBounds(RESORT).pad(0.5).contains(GEO.pos)) MAPA.setView(GEO.pos, Math.max(MAPA.getZoom(), 17));
+      else toast('Ainda estás longe da Disneyland 🙂');
+    }
+  }, (err) => {
+    pararGeo();
+    toast(err.code === 1 ? 'Sem autorização para a localização (Definições › Safari › Localização).' : 'Não consegui a localização.', 1);
+  }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+}
+function pararGeo() {
+  if (GEO.id != null && navigator.geolocation) navigator.geolocation.clearWatch(GEO.id);
+  GEO.id = null; GEO.pos = null;
+  if (GEO.mk) { GEO.mk.remove(); GEO.circ.remove(); GEO.mk = null; GEO.circ = null; }
+  MAPA_W?.querySelector('.geo')?.classList.remove('on');
 }
 
 /* ── ECRÃ AO VIVO ────────────────────────────────────────────────────── */
@@ -720,11 +1023,12 @@ function abrirFolha(html) {
   requestAnimationFrame(() => $('folha').classList.add('on'));
 }
 function fecharFolha() {
+  fecharMiniMapa();
   $('folha').classList.remove('on');
   setTimeout(() => { $('folha').hidden = true; }, 220);
 }
 function opcoesEntidade(cod, sel) {
-  const l = (LIVE[cod] || []).filter((e) => e.entityType !== 'RESTAURANT' && !/^Reserved/i.test(e.name))
+  const l = (LIVE[cod] || []).filter((e) => !/^Reserved/i.test(e.name))
     .sort((a, b) => a.entityType.localeCompare(b.entityType) || a.name.localeCompare(b.name));
   let html = '<option value="">— nenhuma —</option>';
   let grupo = '';
@@ -732,7 +1036,7 @@ function opcoesEntidade(cod, sel) {
     if (e.entityType !== grupo) {
       if (grupo) html += '</optgroup>';
       grupo = e.entityType;
-      html += `<optgroup label="${grupo === 'SHOW' ? 'Espetáculos e personagens' : 'Atrações'}">`;
+      html += `<optgroup label="${{ SHOW: 'Espetáculos e personagens', RESTAURANT: 'Restaurantes' }[grupo] || 'Atrações'}">`;
     }
     html += `<option value="${e.id}"${e.id === sel ? ' selected' : ''}>${esc(e.name)}</option>`;
   }
@@ -743,9 +1047,55 @@ function opcoesEntidade(cod, sel) {
 function mudouOnde(v) {
   $('f-ent').innerHTML = opcoesEntidade(v, '');
   $('f-ent-c').hidden = !['dlp', 'daw'].includes(v);
+  pintarMiniMapa(true);
 }
 function mudouEntidade(sel) {
   if (!$('f-titulo').value && sel.value) $('f-titulo').value = sel.options[sel.selectedIndex].text;
+  pintarMiniMapa(true);
+}
+
+// O mapa pequeno da folha: mostra o sítio do item e, com um toque, escolhe outro.
+let FM = null;
+async function iniciarMiniMapa(it) {
+  fecharMiniMapa();
+  const meu = FM = { it, custom: it.lat != null && it.lng != null ? [it.lat, it.lng] : null, map: null, mk: null };
+  try { await garantirLeaflet(); } catch (e) {
+    if ($('f-mapa')) $('f-mapa').innerHTML = '<small class="mu">O mapa precisa de rede da primeira vez.</small>';
+    return;
+  }
+  if (FM !== meu || !$('f-mapa')) return;
+  const m = L.map('f-mapa', { zoomControl: false, attributionControl: false, minZoom: 14 });
+  camadaMosaicos().addTo(m);
+  FM.map = m;
+  m.on('click', (ev) => { FM.custom = [+ev.latlng.lat.toFixed(6), +ev.latlng.lng.toFixed(6)]; pintarMiniMapa(false); });
+  pintarMiniMapa(true);
+  setTimeout(() => { if (FM === meu && FM.map) FM.map.invalidateSize(); }, 260);   // depois da animação da folha
+}
+function sitioDaFolha() {
+  if (!FM) return null;
+  if (FM.custom) return { p: FM.custom, nome: 'escolhido por ti' };
+  const parque = $('f-parque')?.value || null;
+  return posDe(Object.assign({}, FM.it, {
+    lat: null, lng: null, tipo: $('f-tipo')?.value || FM.it.tipo, parque,
+    entidade_id: (parque === 'dlp' || parque === 'daw') ? ($('f-ent')?.value || null) : null,
+  }));
+}
+function pintarMiniMapa(centrar) {
+  if (!FM || !FM.map) return;
+  const s = sitioDaFolha();
+  if (s) {
+    if (!FM.mk) FM.mk = L.marker(s.p, { icon: L.divIcon({ className: 'mk-w', html: '<div class="mk pin">📍</div>', iconSize: [0, 0] }), interactive: false }).addTo(FM.map);
+    else FM.mk.setLatLng(s.p);
+  } else if (FM.mk) { FM.mk.remove(); FM.mk = null; }
+  if (centrar) { if (s) FM.map.setView(s.p, 17); else FM.map.fitBounds(RESORT); }
+  $('f-mapa-tx').textContent = FM.custom ? 'Sítio escolhido por ti.'
+    : s ? `${s.nome}. Toca no mapa para mudar.` : 'Sem sítio. Toca no mapa para escolher.';
+  $('f-mapa-x').hidden = !FM.custom;
+}
+function sitioLimpar() { if (FM) { FM.custom = null; pintarMiniMapa(true); } }
+function fecharMiniMapa() {
+  if (FM && FM.map) FM.map.remove();
+  FM = null;
 }
 function abrirItem(id, dia) {
   const it = id ? PLANO.find((x) => x.id === id)
@@ -762,12 +1112,14 @@ function abrirItem(id, dia) {
     </div>
     <label class="check"><input id="f-lisboa" type="checkbox"${it.fuso === 'Europe/Lisbon' ? ' checked' : ''}> Hora de Lisboa (antes de chegar a Paris)</label>
     <div class="linha2">
-      <div class="campo"><label>Tipo</label><select id="f-tipo">${Object.entries(TIPOS).map(([k, [ic, n]]) => `<option value="${k}"${k === it.tipo ? ' selected' : ''}>${ic} ${n}</option>`).join('')}</select></div>
+      <div class="campo"><label>Tipo</label><select id="f-tipo" onchange="pintarMiniMapa(true)">${Object.entries(TIPOS).map(([k, [ic, n]]) => `<option value="${k}"${k === it.tipo ? ' selected' : ''}>${ic} ${n}</option>`).join('')}</select></div>
       <div class="campo"><label>Onde</label><select id="f-parque" onchange="mudouOnde(this.value)">
         <option value="">—</option>${Object.entries(LOCAIS).map(([k, n]) => `<option value="${k}"${k === it.parque ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     </div>
     <div class="campo" id="f-ent-c"${pq ? '' : ' hidden'}><label>Ligar a uma atração ou espetáculo (dá o estado ao vivo e os avisos)</label>
       <select id="f-ent" onchange="mudouEntidade(this)">${opcoesEntidade(pq || 'dlp', it.entidade_id)}</select></div>
+    <div class="campo"><label>📍 Sítio no mapa</label><div id="f-mapa" class="mini-mapa"></div>
+      <div class="f-mapa-tx"><small id="f-mapa-tx" class="mu"></small><button type="button" id="f-mapa-x" class="lnk" onclick="sitioLimpar()" hidden>Repor</button></div></div>
     <div class="campo"><label>Lembrete (notificação)</label><select id="f-lem">${lem.map(([v, n]) =>
       `<option value="${v ?? ''}"${(it.lembrar_min ?? null) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     <div class="campo"><label>Nota</label><textarea id="f-nota" rows="3">${esc(it.nota || '')}</textarea></div>
@@ -775,6 +1127,7 @@ function abrirItem(id, dia) {
       <button type="button" class="btn-sec" onclick="fecharFolha()">Cancelar</button>
       <button type="button" class="btn-pri" onclick="guardarItem(${id || 'null'})">Guardar</button></div>
     ${id && it.atualizado_por ? `<p class="mu pequeno">Última alteração: ${esc(it.atualizado_por)} · ${esc(quandoTxt(it.atualizado_em))}</p>` : ''}`);
+  iniciarMiniMapa(it);
 }
 async function guardarItem(id) {
   const titulo = $('f-titulo').value.trim();
@@ -787,6 +1140,7 @@ async function guardarItem(id) {
     tipo: $('f-tipo').value, parque,
     entidade_id: (parque === 'dlp' || parque === 'daw') ? ($('f-ent').value || null) : null,
     lembrar_min: lem === '' ? null : Number(lem), nota: $('f-nota').value.trim() || null,
+    lat: FM && FM.custom ? FM.custom[0] : null, lng: FM && FM.custom ? FM.custom[1] : null,
   };
   try {
     if (id) {
@@ -906,7 +1260,7 @@ let _arrancou = false;
 // plano por mostrar. Nunca por baixo de quem está a escrever na folha.
 const redesenhar = () => { if ($('folha').hidden) renderAtual(); };
 function carregarTudo(forcar) {
-  return Promise.all([carregarPlano(), carregarAvisos(), carregarLive(forcar), carregarHorarios(forcar), carregarMeteo(forcar)]
+  return Promise.all([carregarPlano(), carregarAvisos(), carregarLive(forcar), carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais()]
     .map((p) => p.then(redesenhar, () => { })));
 }
 async function atualizarTudo(forcar) {
@@ -928,7 +1282,9 @@ function arrancarApp() {
   setInterval(() => {
     if (document.visibilityState === 'visible') carregarTudo(false);
   }, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') atualizarTudo(false); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') atualizarTudo(false); else pararGeo();
+  });
   window.addEventListener('online', () => atualizarTudo(false));
   window.addEventListener('hashchange', () => irParaHash());
   if ('serviceWorker' in navigator) {

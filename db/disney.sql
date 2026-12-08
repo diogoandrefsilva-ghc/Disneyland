@@ -118,6 +118,9 @@ CREATE TABLE IF NOT EXISTS disney.plano (
   CONSTRAINT plano_lembrar_chk CHECK (lembrar_min IS NULL OR lembrar_min BETWEEN 0 AND 240)
 );
 CREATE INDEX IF NOT EXISTS plano_dia_idx ON disney.plano (dia, hora);
+-- O sítio no mapa, quando é escolhido à mão (senão vem da atração ligada).
+ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lat double precision;
+ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS lng double precision;
 
 CREATE OR REPLACE FUNCTION disney.plano_carimbo()
   RETURNS trigger LANGUAGE plpgsql
