@@ -8,7 +8,7 @@
    NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 10;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 11;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -635,10 +635,11 @@ function renderDia() {
   // Linha do tempo
   const itens = PLANO.filter((i) => i.dia === DIA);
   html += '<div class="linha">';
-  let pusAgora = DIA !== hoje;
+  let pusAgora = DIA !== hoje, pqAntes = null;
   for (const it of itens) {
     if (!pusAgora && minParis(it) > agora.min) { html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`; pusAgora = true; }
-    html += cartaoItem(it, DIA === hoje);
+    html += cartaoItem(it, DIA === hoje, it.parque !== pqAntes);   // o sítio (parque, hotel) só quando muda
+    if (it.parque) pqAntes = it.parque;
   }
   if (!pusAgora && itens.length) html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`;
   if (!itens.length) html += '<div class="vazio">Nada planeado para este dia.</div>';
@@ -652,19 +653,20 @@ function pillsVivo(it, eHoje) {
   const e = it.entidade_id ? ENT.get(it.entidade_id) : null;
   const pills = [];
   if (e && e.entityType === 'ATTRACTION') {
-    if (e.status === 'REFURBISHMENT') pills.push('<span class="pill mau">🚧 em obras</span>');
-    else if (eHoje) {
+    // Uma pílula só: obras/parada/fechada; senão a espera — hoje, para o que
+    // é já (até 45 min), a de agora; para o resto, a habitual à hora do plano
+    // (do histórico da vigia).
+    const ja = eHoje && (!it.hora || hm2min(it.hora) <= agoraEm(TZ).min + 45);
+    if (it.feito || it.tipo === 'reserva') { /* nada */ }
+    else if (e.status === 'REFURBISHMENT') pills.push('<span class="pill mau">🚧 em obras</span>');
+    else if (eHoje && e.status === 'DOWN') pills.push('<span class="pill aviso">🟠 parada</span>');
+    else if (eHoje && e.status === 'CLOSED' && ja) pills.push('<span class="pill">⚪ fechada</span>');
+    else if (ja && e.status === 'OPERATING') {
       const w = e.queue?.STANDBY?.waitTime;
-      if (e.status === 'OPERATING') pills.push(`<span class="pill bom">🟢 ${w != null ? 'espera agora ' + w + ' min' : 'a funcionar'}</span>`);
-      else if (e.status === 'DOWN') pills.push('<span class="pill aviso">🟠 parada</span>');
-      else if (e.status === 'CLOSED') pills.push('<span class="pill">⚪ fechada</span>');
-    }
-    // A espera habitual à hora do plano (do histórico da vigia): nos outros
-    // dias e, hoje, nos itens que ainda estão para vir.
-    if (e.status !== 'REFURBISHMENT' && it.hora && !it.feito && it.tipo !== 'reserva'
-        && (!eHoje || hm2min(it.hora) > agoraEm(TZ).min + 10)) {
+      pills.push(`<span class="pill bom">🟢 ${w != null ? w + ' min de fila agora' : 'a funcionar'}</span>`);
+    } else if (it.hora) {
       const t = esperaTipica(e.id, hm2min(it.hora));
-      if (t != null) pills.push(`<span class="pill tip" title="Espera habitual a esta hora (${espDiasTxt()})">⏱ costuma ~${t} min</span>`);
+      if (t != null) pills.push(`<span class="pill tip" title="Espera habitual a esta hora (${espDiasTxt()})">⏱ ~${t} min de fila</span>`);
     }
   } else if (e && e.entityType === 'SHOW' && eHoje && it.tipo !== 'reserva') {
     // As sessões vão na linha dos horários (horariosItem); aqui só o "não há".
@@ -677,7 +679,7 @@ function pillsVivo(it, eHoje) {
 // da atração. Avisa quando a hora do plano não bate com elas e oferece o
 // acerto num toque (a sessão mais perto, ou a hora a que abre).
 function horariosItem(it, eHoje) {
-  if (!it.entidade_id || it.tipo === 'reserva') return '';
+  if (!it.entidade_id || it.tipo === 'reserva' || it.feito) return '';
   const h = HORAS.m[it.entidade_id]?.[it.dia];
   const e = eHoje ? ENT.get(it.entidade_id) : null;
   let s = h?.s || [];
@@ -689,10 +691,10 @@ function horariosItem(it, eHoje) {
   if (s.length) {
     const bate = !plan || s.includes(plan);
     let v = s, ini = 0;
-    if (s.length > 8) {          // encontros de meia em meia hora: as mais perto da hora do plano
+    if (s.length > 5) {          // muitas sessões: só as mais perto da hora do plano
       const k = plan ? s.findIndex((t) => t >= plan) : 0;
-      ini = Math.max(0, Math.min(s.length - 8, (k < 0 ? s.length : k) - 3));
-      v = s.slice(ini, ini + 8);
+      ini = Math.max(0, Math.min(s.length - 5, (k < 0 ? s.length : k) - 2));
+      v = s.slice(ini, ini + 5);
     }
     const lista = (ini > 0 ? '… ' : '') + v.map((t) => `<i class="${t === plan ? 'esta' : ''}${hm2min(t) < ag ? ' passou' : ''}">${h0(t)}</i>`).join(' · ')
       + (ini + v.length < s.length ? ' …' : '');
@@ -704,7 +706,7 @@ function horariosItem(it, eHoje) {
     const m = hm2min(plan), hor = `${h0(h.a)}–${h0(h.f)}`;
     if (m < hm2min(h.a)) return `<div class="horas fora">⚠️ Só abre às ${h0(h.a)} · ${hor}</div>${btn(h.a, 'Passar para as')}`;
     if (m >= hm2min(h.f)) return `<div class="horas fora">⚠️ Já fechou · ${hor}</div>`;
-    return `<div class="horas">🕘 ${hor}</div>`;
+    return '';                   // a horas: o horário está na folha da atração
   }
   return '';
 }
@@ -728,14 +730,14 @@ async function acertarHora(id, hm) {
     renderAtual();
   } catch (e) { toast('Não consegui guardar: ' + e.message, 1); }
 }
-function cartaoItem(it, eHoje) {
+function cartaoItem(it, eHoje, comLocal = true) {
   const [ic] = TIPOS[it.tipo] || TIPOS.outro;
   const pills = pillsVivo(it, eHoje);
   if (it.hora && it.fuso !== 'Europe/Lisbon' && it.parque !== 'aeroporto') {
     const m = meteoHora(it.dia, Math.floor(hm2min(it.hora) / 60));
     if (m && m.p >= 50 && m.mm >= 0.1) pills.push(`<span class="pill chuva">🌧️ ${m.p}%</span>`);
   }
-  if (it.lembrar_min != null && !it.feito) pills.push(`<span class="pill lem">🔔 ${it.lembrar_min ? it.lembrar_min + ' min antes' : 'na hora'}</span>`);
+  if (it.lembrar_min != null && !it.feito) pills.push(`<span class="pill lem" title="Lembrete">🔔 ${it.lembrar_min ? it.lembrar_min + ' min' : 'na hora'}</span>`);
   if (it.fuso === 'Europe/Lisbon') pills.push('<span class="pill">🇵🇹 hora de Lisboa</span>');
   if (it.feito && it.feito_em) pills.unshift(`<span class="pill bom">✓ feito ${feitoTxt(it, it.dia)}</span>`);
   const f0 = it.entidade_id ? favDe(it.entidade_id) : '';
@@ -745,9 +747,9 @@ function cartaoItem(it, eHoje) {
     <div class="it-dot">${ic}</div>
     <div class="it-corpo" onclick="abrirItem(${it.id})">
       <b>${esc(it.titulo)}${fav ? ' <span class="fav">' + fav + '</span>' : ''}</b>
-      ${it.parque && LOCAIS[it.parque] ? `<small class="local">${esc(LOCAIS[it.parque])}</small>` : ''}
+      ${comLocal && it.parque && LOCAIS[it.parque] ? `<small class="local">${esc(LOCAIS[it.parque])}</small>` : ''}
       ${horariosItem(it, eHoje)}
-      ${it.nota ? `<p>${esc(it.nota)}</p>` : ''}
+      ${it.nota && !it.feito ? `<p class="nota">${esc(it.nota)}</p>` : ''}
       ${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
     </div>
     <button type="button" class="it-check" aria-label="Feito" onclick="marcarFeito(${it.id})">${it.feito ? '✓' : ''}</button>
@@ -1185,7 +1187,9 @@ function abrirEntidade(id) {
     ${porFazer.length ? `<p class="mu">📅 No plano: ${porFazer.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
     ${DIAS.includes(hoje) ? `<button type="button" class="btn-sec btn-fizemos" onclick="fizemosAgora('${id}')">✓ Fizemos agora</button>` : ''}
-    <div class="campo"><label>Adicionar ao plano</label>
+    <div class="campo"><div class="lab-linha"><label>Adicionar ao plano</label>${encDisponivel()
+      ? `<button type="button" id="enc-pedir" class="btn-ia-onde" onclick="encPedir('${id}')"${ENC.id === id && ENC.a_pedir ? ' disabled' : ''}>${ENC.id === id && ENC.res ? '✨ Pedir outra vez' : '✨ Onde encaixar?'}</button>` : ''}</div>
+      <div id="enc-res" data-id="${id}">${encHtml(id)}</div>
       <div class="linha2"><select id="ent-dia">${DIAS.map((d) => `<option value="${d}"${d === diaSug ? ' selected' : ''}>${diaCurto(d)}</option>`).join('')}</select>
       <input id="ent-hora" type="time" value="${s.find((t) => hm2min(t) >= agoraEm(TZ).min) || ''}"></div></div>
     <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button>
@@ -1605,8 +1609,8 @@ function iaAtalho(k, soMarcar) {
 // O que vai no pedido: o texto, o dia, onde estão (se o telemóvel já deixou
 // e é hoje), os sítios no mapa dos itens e das atrações (os do mapa da app)
 // e a lista das atrações próprias para ela.
-async function iaPosicao() {
-  if (IA.dia !== agoraEm(TZ).data) return null;
+async function iaPosicao(dia) {
+  if (dia !== agoraEm(TZ).data) return null;
   if (GEO.pos) return GEO.pos;
   try {
     const st = await navigator.permissions?.query({ name: 'geolocation' });
@@ -1617,18 +1621,18 @@ async function iaPosicao() {
 }
 const noResort = (p) => p && p[0] >= 48 && p[0] <= 49.5 && p[1] >= 2 && p[1] <= 3.5;
 const p5 = (p) => [+(+p[0]).toFixed(5), +(+p[1]).toFixed(5)];
-async function iaCorpo(pedido) {
+async function iaBase(dias, diaPos) {
   await carregarLocais();
   const sitios = {};
-  for (const it of PLANO.filter((i) => i.dia === IA.dia)) { const p = posDe(it); if (p && noResort(p.p)) sitios[it.id] = p5(p.p); }
+  for (const it of PLANO.filter((i) => dias.includes(i.dia))) { const p = posDe(it); if (p && noResort(p.p)) sitios[it.id] = p5(p.p); }
   const locs = {};
   for (const [k, v] of Object.entries(LOCS.m).slice(0, 560)) if (noResort(v)) locs[k] = p5(v);
   for (const [k, v] of Object.entries(SITIOS)) locs[k] = [v[0], v[1]];
-  const pos = await iaPosicao();
-  return {
-    motor: IA_MOTOR, dia: IA.dia, pedido, atalho: IA.atalho, posicao: noResort(pos) ? p5(pos) : null,
-    sitios, locs, crianca: CRIANCA, frozen: [...FROZEN], princesas: [...PRINCESAS],
-  };
+  const pos = await iaPosicao(diaPos);
+  return { posicao: noResort(pos) ? p5(pos) : null, sitios, locs, crianca: CRIANCA, frozen: [...FROZEN], princesas: [...PRINCESAS] };
+}
+async function iaCorpo(pedido) {
+  return { modo: 'rever', motor: IA_MOTOR, dia: IA.dia, pedido, atalho: IA.atalho, ...(await iaBase([IA.dia], IA.dia)) };
 }
 async function iaPedir() {
   const t = $('ia-txt');
@@ -1765,6 +1769,100 @@ async function iaAceitarTodas() {
   }
   DIA = IA.res.dia; renderAtual();
   if (n) toast(`✓ ${n} mudança${n > 1 ? 's' : ''} no plano`);
+}
+
+/* ── ONDE ENCAIXAR (IA) ──────────────────────────────────────────────────
+   Na folha de uma atração ou espetáculo: "✨ Onde encaixar?" pede à
+   disney-ia (modo encaixar) até 3 opções de dia + hora nos dias que faltam,
+   com o plano, os horários dela, as filas habituais e a chuva. Só corre no
+   toque; "＋ Pôr aqui" junta-a ao plano (e muda os minutos que a opção
+   disser noutros itens desse dia). */
+const ENC = { id: null, a_pedir: false, res: null, estado: {} };
+const encDisponivel = () => DIAS.some((d) => d >= agoraEm(TZ).data);
+async function encPedir(id) {
+  const e = ENT.get(id);
+  if (!e || ENC.a_pedir) return;
+  Object.assign(ENC, { id, a_pedir: true, res: null, estado: {} });
+  encRepintar();
+  try {
+    const hoje = agoraEm(TZ).data;
+    const corpo = {
+      modo: 'encaixar', motor: IA_MOTOR,
+      entidade: { id, nome: e.name, tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque },
+      ...(await iaBase(DIAS.filter((d) => d >= hoje), hoje)),
+    };
+    const r = await sbFetch(FN_IA, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify(corpo) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(r.status === 404 ? 'a função disney-ia ainda não está publicada' : (d.error || 'HTTP ' + r.status));
+    if (ENC.id === id) ENC.res = d;
+    IA_ULTIMO = { modelo: d.modelo, custo_eur: d.custo_eur, ms: d.ms, at: Date.now() };
+    lsSet('dl_ia_ultimo', IA_ULTIMO);
+  } catch (err) {
+    if (ENC.id === id) ENC.res = { erro: err instanceof TypeError ? 'Sem rede. Tenta outra vez quando houver.' : err.message };
+  } finally {
+    if (ENC.id === id) ENC.a_pedir = false;
+  }
+  if (!encRepintar() && ENC.res && !ENC.res.erro) toast('✨ A IA já sabe onde encaixar: abre a atração outra vez.');
+}
+function encHtml(id) {
+  if (ENC.id !== id) return '';
+  if (ENC.a_pedir) return `<p class="mu pequeno ia-espera"><i class="ia-roda"></i> A ver os dias que faltam, as filas habituais e a chuva com o ${esc(IA_MOTORES[IA_MOTOR])}… (5–15 s)</p>`;
+  const r = ENC.res;
+  if (!r) return '';
+  if (r.erro) return `<div class="ia-erro">⚠️ ${esc(r.erro)}</div>`;
+  let h = r.resumo ? `<div class="ia-resumo">${esc(r.resumo)}</div>` : '';
+  if (r.avisos && r.avisos.length) h += `<ul class="ia-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`;
+  const ops = r.opcoes || [];
+  if (!ops.length) h += '<p class="mu pequeno">A IA não encontrou onde encaixar. Escolhe tu o dia e a hora em baixo.</p>';
+  const posta = ops.some((_, i) => ENC.estado[i] === 'ok');
+  h += ops.map((o, i) => {
+    const st = ENC.estado[i];
+    const bt = st === 'ok' ? '<span class="ia-st ok">✓ No plano</span>' : st === 'a' ? '<span class="ia-st">A gravar…</span>'
+      : posta ? '' : `<button type="button" class="btn-pri" onclick="encPor(${i})">＋ Pôr aqui</button>`;
+    const aj = (o.ajustes || []).map((a) => `<li>🕐 ${esc(a.antes.titulo)}: ${a.antes.hora ? h0(a.antes.hora) : '—'} → <b>${h0(a.hora)}</b></li>`).join('');
+    return `<div class="ia-prop enc-op${st ? ' ' + st : ''}">
+      <div class="ia-prop-corpo"><b>${esc(diaCurto(o.dia))} · ${h0(o.hora)}</b></div>
+      ${o.motivo ? `<p class="ia-motivo">${esc(o.motivo)}</p>` : ''}
+      ${aj ? `<ul class="enc-aj">${aj}</ul>` : ''}
+      <div class="ia-prop-bts">${bt}</div></div>`;
+  }).join('');
+  const info = [r.modelo, custoTxt(r.custo_eur), r.ms ? (r.ms / 1000).toFixed(1).replace('.', ',') + ' s' : ''].filter(Boolean).join(' · ');
+  return h + (info ? `<p class="rodape">${esc(info)}</p>` : '');
+}
+// Repinta as opções se a folha desta atração estiver aberta; diz se estava.
+function encRepintar() {
+  const el = $('enc-res'), b = $('enc-pedir');
+  if ($('folha').hidden || !el || el.dataset.id !== ENC.id) return false;
+  el.innerHTML = encHtml(ENC.id);
+  if (b) { b.disabled = ENC.a_pedir; b.textContent = ENC.res && !ENC.a_pedir ? '✨ Pedir outra vez' : '✨ Onde encaixar?'; }
+  return true;
+}
+async function encPor(i) {
+  const r = ENC.res, o = r && r.opcoes && r.opcoes[i], ent = r && r.entidade;
+  if (!o || !ent || ENC.estado[i]) return;
+  ENC.estado[i] = 'a'; encRepintar();
+  try {
+    for (const a of o.ajustes || []) {
+      const it = PLANO.find((x) => x.id === a.item_id);
+      if (!it || it.feito) continue;
+      const d = { hora: a.hora };
+      if (it.fim && it.hora) d.fim = somarMin(hhmm(it.fim), hm2min(a.hora) - hm2min(it.hora));
+      const rr = await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=representation' });
+      const k = PLANO.findIndex((x) => x.id === it.id);
+      if (k >= 0) PLANO[k] = (rr && rr[0]) || Object.assign({}, it, d);
+    }
+    const novo = await sbReq('POST', 'plano', { dia: o.dia, hora: o.hora, fuso: TZ, titulo: ent.nome, tipo: ent.tipo,
+      parque: ent.parque, entidade_id: ent.id, nota: o.motivo ? '✨ ' + o.motivo : null }, { Prefer: 'return=representation' });
+    if (novo && novo[0]) PLANO.push(novo[0]);
+    ENC.estado[i] = 'ok';
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    toast(`✓ ${ent.nome} · ${diaCurto(o.dia)} às ${h0(o.hora)}`);
+    renderAtual();
+  } catch (err) {
+    delete ENC.estado[i];
+    toast('Não gravou: ' + (err instanceof TypeError ? 'sem rede' : err.message), 1);
+  }
+  encRepintar();
 }
 
 /* ── NOTIFICAÇÕES PUSH ───────────────────────────────────────────────────

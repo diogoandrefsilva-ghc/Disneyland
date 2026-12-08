@@ -217,6 +217,8 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .it-corpo .fav { font-size: 13px; }
 .it-corpo .local { display: block; color: var(--mu); font-size: 12px; margin-top: 1px; }
 .it-corpo p { margin: 4px 0 0; color: #4a5672; font-size: 13px; line-height: 1.35; }
+/* A nota numa linha só (inteira na folha do item). */
+.it-corpo p.nota { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .horas { font-size: 12px; color: var(--mu); margin-top: 3px; line-height: 1.45; }
 .horas i { font-style: normal; }
 .horas i.esta { color: var(--tinta); font-weight: 800; }
@@ -484,4 +486,16 @@ input[type=time] { min-height: 44px; }
 .ia-prop-bts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 .ia-prop-bts .btn-pri, .ia-prop-bts .btn-sec { padding: 8px 14px; font-size: 14px; }
 .ia-st { font-size: 13px; font-weight: 700; color: var(--mu); padding: 6px 0; }
+/* Onde encaixar (folha da atração) */
+.lab-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn-ia-onde { border: 0; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: #fff;
+  background: linear-gradient(135deg, var(--noite2), var(--azul)); flex: none; }
+.btn-ia-onde:disabled { opacity: .6; }
+#enc-res .ia-espera { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+#enc-res .ia-roda { border-color: rgba(47, 91, 183, .25); border-top-color: var(--azul); flex: none; }
+#enc-res .ia-resumo { margin-top: 4px; font-size: 14px; }
+#enc-res .rodape { margin: 6px 0 2px; }
+.enc-op .ia-prop-corpo { margin-top: 0; }
+.enc-aj { margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--mu); }
+.enc-aj b { color: var(--azul); }
 .ia-st.ok { color: var(--verde); }

@@ -9,7 +9,8 @@
 --
 -- Cada pedido grava uma linha em `ia_uso.registos` a partir da Edge
 -- Function (supabase/functions/disney-ia), com:
---   app = 'disney', funcao = 'disney-ia', funcionalidade = 'rever',
+--   app = 'disney', funcao = 'disney-ia', funcionalidade = 'rever'
+--   (Rever o plano) ou 'encaixar' (✨ Onde encaixar? numa atração),
 --   modelo = o modelo que respondeu (gemini-flash-latest, …, ou
 --   claude-haiku-5-5 — é o modelo que diz ao painel de que conta é a
 --   linha: google ou anthropic), tokens e custo estimado pelas tabelas
@@ -17,9 +18,10 @@
 -- =====================================================================
 
 INSERT INTO ia_uso.funcoes (funcao, grounding, nota, app) VALUES
-  ('disney-ia', false, 'Disneyland: pedido em texto → propostas de ajuste ao plano do dia (Gemini Flash ou Claude Haiku, à escolha); nunca pesquisa', 'disney')
+  ('disney-ia', false, 'Disneyland: pedido em texto → propostas de ajuste ao plano do dia, ou onde encaixar uma atração (Gemini Flash ou Claude Haiku, à escolha); nunca pesquisa', 'disney')
 ON CONFLICT (funcao) DO NOTHING;
 
 INSERT INTO ia_uso.funcionalidades (funcao, chave, nome) VALUES
-  ('disney-ia', 'rever', 'Rever o plano com IA')
+  ('disney-ia', 'rever', 'Rever o plano com IA'),
+  ('disney-ia', 'encaixar', 'Onde encaixar uma atração (IA)')
 ON CONFLICT (funcao, chave) DO NOTHING;

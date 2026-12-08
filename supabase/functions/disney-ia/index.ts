@@ -24,10 +24,18 @@
    nada fica em cima de um deles, nada no passado, e só se acrescentam
    atrações da lista de candidatos.
 
+   Segundo modo, "encaixar" (o botão ✨ Onde encaixar? na folha de uma
+   atração): a pessoa quer acrescentar ESSA atração e a IA diz onde, em
+   até 3 opções (dia + hora, e, se for preciso, uns minutos a mais ou a
+   menos em até 3 itens desse dia). Vê os dias que faltam: o plano, os
+   horários da atração em cada dia, as esperas habituais por meia hora
+   (disney.esperas, gravadas pela vigia), a chuva e a "janela livre" de
+   cada dia (depois de chegar, antes de ir embora). Também não grava nada.
+
    Registo: cada pedido (ok ou erro) fica em `ia_uso.registos` (painel
    AI-API-Control): app 'disney', funcao 'disney-ia', funcionalidade
-   'rever', o modelo que respondeu e os tokens. Nunca guarda o texto do
-   pedido. Declarada no catálogo por db/ia_uso.sql.
+   'rever' ou 'encaixar', o modelo que respondeu e os tokens. Nunca guarda
+   o texto do pedido. Declaradas no catálogo por db/ia_uso.sql.
    ============================================================ */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -53,6 +61,8 @@ const CLAUDE_EFFORT = "medium" as const;
 const PRAZO_MS = 60_000;
 const MAX_PROPOSTAS = 6;
 const MAX_CANDIDATOS = 45;
+const MAX_OPCOES = 3;     // encaixar: opções de dia + hora
+const MAX_AJUSTES = 3;    // encaixar: itens desse dia que se podem mexer para caber
 // Itens que a IA nunca mexe: as três refeições marcadas (meia pensão).
 const RESTAURANTES_FIXOS = new Set([
   "3a91b818-cb5f-4900-b93e-c67e25f5956d", // Agrabah Café (qui 19:00)
@@ -82,10 +92,16 @@ type Qualquer = any;
 
 const Ponto = z.tuple([z.number().min(48).max(49.5), z.number().min(2).max(3.5)]);
 const Pedido = z.object({
+  modo: z.enum(["rever", "encaixar"]).default("rever"),
   motor: z.enum(["gemini", "claude"]).default("gemini"),
-  dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  pedido: z.string().trim().min(1).max(1500),
+  dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),           // rever: o dia a rever
+  pedido: z.string().trim().max(1500).default(""),
   atalho: z.enum(["livre", "agora", "atrasados", "chuva", "sesta"]).default("livre"),
+  // encaixar: a atração (ou espetáculo) que querem acrescentar
+  entidade: z.object({
+    id: z.string().regex(/^[\w-]{6,64}$/), nome: z.string().trim().min(1).max(120),
+    tipo: z.enum(["atracao", "espetaculo"]), parque: z.enum(["dlp", "daw"]),
+  }).optional(),
   posicao: Ponto.nullable().optional(),
   sitios: z.record(z.string(), Ponto).default({}),        // id do item → sítio no mapa
   locs: z.record(z.string(), Ponto).default({}),          // id da entidade → sítio no mapa
@@ -93,6 +109,10 @@ const Pedido = z.object({
   frozen: z.array(z.string()).max(60).default([]),
   princesas: z.array(z.string()).max(60).default([]),
   so_contexto: z.boolean().optional(),   // testes (só com a chave de serviço): devolve o contexto, sem IA
+}).superRefine((p, c) => {
+  if (p.modo === "rever" && !p.dia) c.addIssue({ code: "custom", path: ["dia"], message: "falta o dia" });
+  if (p.modo === "rever" && !p.pedido) c.addIssue({ code: "custom", path: ["pedido"], message: "falta o pedido" });
+  if (p.modo === "encaixar" && !p.entidade) c.addIssue({ code: "custom", path: ["entidade"], message: "falta a atração" });
 });
 type Pedido = z.infer<typeof Pedido>;
 
@@ -199,22 +219,26 @@ async function lerLive(): Promise<Map<string, Live>> {
   for (const x of rs) if (x) for (const e of x.l.liveData || []) m.set(e.id, { ...e, parkId: e.parkId || x.p.id });
   return m;
 }
-async function lerHorario(dia: string) {
-  const out: Record<string, { abre?: string; fecha?: string; extra_magic?: string }> = {};
+type HorarioParque = { abre?: string; fecha?: string; extra_magic?: string };
+// O horário dos dois parques, por dia (o /schedule traz ~30 dias).
+async function lerHorarios(): Promise<Record<string, Record<string, HorarioParque>>> {
+  const out: Record<string, Record<string, HorarioParque>> = {};
   await Promise.all(PARQUES.map(async (p) => {
     try {
       const s = await getJson<{ schedule: { date: string; type: string; openingTime: string; closingTime: string }[] }>(
         `${API}/entity/${p.id}/schedule`);
-      const h: { abre?: string; fecha?: string; extra_magic?: string } = {};
       for (const e of s.schedule || []) {
-        if (e.date !== dia) continue;
+        const h = ((out[e.date] ??= {})[p.cod] ??= {});
         if (e.type === "OPERATING") { h.abre = hmIso(e.openingTime); h.fecha = hmIso(e.closingTime); }
         else if (e.type === "EXTRA_HOURS") h.extra_magic = `${hmIso(e.openingTime)}–${hmIso(e.closingTime)}`;
       }
-      if (h.abre) out[p.cod] = h;
     } catch (_) { /* sem horário */ }
   }));
+  for (const d of Object.keys(out)) for (const c of Object.keys(out[d])) if (!out[d][c].abre) delete out[d][c];
   return out;
+}
+async function lerHorario(dia: string) {
+  return (await lerHorarios())[dia] ?? {};
 }
 async function lerMeteo(dia: string, deMin: number) {
   try {
@@ -234,13 +258,14 @@ const sessoes = (e: Live | undefined, dia: string, desdeMin: number) =>
 
 async function montarContexto(p: Pedido) {
   const agora = agoraEm(TZ);
-  const hoje = p.dia === agora.data;
+  const dia = p.dia!;
+  const hoje = dia === agora.data;
   const desde = hoje ? agora.min - 20 : 0;
   const [plano, live, horario, meteo] = await Promise.all([
-    rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito&dia=eq.${p.dia}&order=hora.nullslast,ordem,id`),
+    rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito&dia=eq.${dia}&order=hora.nullslast,ordem,id`),
     lerLive(),
-    lerHorario(p.dia),
-    lerMeteo(p.dia, hoje ? agora.min : 0),
+    lerHorario(dia),
+    lerMeteo(dia, hoje ? agora.min : 0),
   ]);
   if (!plano.length) throw new ErroIA("Não há nada no plano deste dia.", 400);
 
@@ -274,7 +299,7 @@ async function montarContexto(p: Pedido) {
       o.estado = e.status;
       const q = e.queue?.STANDBY?.waitTime;
       if (q != null) o.espera_min = q;
-      const s = sessoes(e, p.dia, desde);
+      const s = sessoes(e, dia, desde);
       if (s.length) o.sessoes_hoje = s;
     }
     if (i.entidade_id && fav(i.entidade_id)) o.favorito = fav(i.entidade_id);
@@ -293,7 +318,7 @@ async function montarContexto(p: Pedido) {
     const show = e.entityType === "SHOW";
     if (!show && !(e.entityType === "ATTRACTION" && e.id in p.crianca)) continue;
     if (hoje && (e.status === "CLOSED" || e.status === "REFURBISHMENT")) continue;
-    const s = sessoes(e, p.dia, hoje ? agora.min : 0);
+    const s = sessoes(e, dia, hoje ? agora.min : 0);
     if (show && hoje && !s.length) continue;                 // espetáculo sem mais sessões hoje
     const pos = p.locs[e.id];
     const c: Record<string, unknown> = { id: e.id, nome: e.name, tipo: show ? "espetaculo" : "atracao", parque: cod };
@@ -315,7 +340,7 @@ async function montarContexto(p: Pedido) {
 
   const dados = {
     agora: { data: agora.data, hora: agora.hm, o_plano_e_de_hoje: hoje },
-    dia: { data: p.dia, dia_da_semana: diaNome(p.dia), horario_dos_parques: horario },
+    dia: { data: dia, dia_da_semana: diaNome(dia), horario_dos_parques: horario },
     pedido: { texto: p.pedido, atalho: p.atalho === "livre" ? null : p.atalho },
     ponto_de_partida_dos_a_pe: refDesc || null,
     plano: itens,
@@ -326,6 +351,187 @@ async function montarContexto(p: Pedido) {
   return { agora, hoje, plano, live, horario, candidatos, dados };
 }
 type Ctx = Awaited<ReturnType<typeof montarContexto>>;
+
+/* ---------- encaixar: onde pôr UMA atração nos dias que faltam ---------- */
+
+type HorasEnt = { a?: string; f?: string; s: string[] };
+// Os horários da atração em cada dia: abertura–fecho (atrações) ou as sessões
+// (espetáculos: uma entrada por sessão), como na vigia.
+async function lerHorasEnt(id: string): Promise<Record<string, HorasEnt> | null> {
+  try {
+    const d = await getJson<{ schedule?: { date: string; type: string; openingTime?: string; closingTime?: string }[] }>(
+      `${API}/entity/${encodeURIComponent(id)}/schedule`);
+    const out: Record<string, HorasEnt> = {};
+    for (const x of d.schedule || []) {
+      if (!x.openingTime) continue;
+      const o = (out[x.date] ??= { s: [] });
+      const a = hmIso(x.openingTime), f = hmIso(x.closingTime);
+      if (x.type === "OPERATING") {
+        if (!o.a || a < o.a) o.a = a;
+        if (f && (!o.f || f > o.f)) o.f = f;
+      } else if (!o.s.includes(a)) o.s.push(a);
+    }
+    for (const o of Object.values(out)) o.s.sort();
+    return out;
+  } catch (_) { return null; }
+}
+// A espera habitual por meia hora (hora de Paris), das esperas que a vigia
+// grava: só as meias horas com 2 ou mais registos.
+async function lerEsperas(id: string): Promise<{ dias: number; por_meia_hora: Record<string, number> } | null> {
+  try {
+    const rs = await rest<{ quando: string; espera: number }[]>(
+      `esperas?select=quando,espera&entidade_id=eq.${encodeURIComponent(id)}&order=quando.desc&limit=5000`);
+    if (!rs.length) return null;
+    const f = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const meias = new Map<number, number[]>(), dias = new Set<string>();
+    for (const r of rs) {
+      const p = Object.fromEntries(f.formatToParts(new Date(r.quando)).map((x) => [x.type, x.value]));
+      dias.add(`${p.year}-${p.month}-${p.day}`);
+      const k = Math.floor((+p.hour * 60 + +p.minute) / 30);
+      if (!meias.has(k)) meias.set(k, []);
+      meias.get(k)!.push(r.espera);
+    }
+    const por: Record<string, number> = {};
+    for (const [k, v] of [...meias].sort((a, b) => a[0] - b[0])) {
+      if (v.length < 2) continue;
+      por[`${String(Math.floor(k / 2)).padStart(2, "0")}:${k % 2 ? "30" : "00"}`] = Math.round(v.reduce((a, b) => a + b, 0) / v.length);
+    }
+    return Object.keys(por).length ? { dias: dias.size, por_meia_hora: por } : null;
+  } catch (_) { return null; }
+}
+// As horas com chuva provável (≥40 %), por dia.
+async function lerChuvaDias(de: string, ate: string): Promise<Record<string, string[]> | null> {
+  try {
+    const m = await getJson<{ hourly: { time: string[]; precipitation_probability: number[] } }>(
+      "https://api.open-meteo.com/v1/forecast?latitude=48.8722&longitude=2.7758"
+      + `&hourly=precipitation_probability&timezone=Europe%2FParis&start_date=${de}&end_date=${ate}`);
+    const out: Record<string, string[]> = {};
+    m.hourly.time.forEach((t, i) => {
+      const h = hm2min(hmIso(t)), pct = m.hourly.precipitation_probability[i];
+      if (h >= 8 * 60 && h <= 22 * 60 && pct >= 40) (out[dataIso(t)] ??= []).push(`${hmIso(t)} (${pct}%)`);
+    });
+    return out;
+  } catch (_) { return null; }
+}
+const min2hm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+// A janela livre de um dia: depois do último fixo que vem antes do primeiro
+// item no parque (chegar, check-in) e antes do primeiro fixo que vem depois do
+// último (ir buscar as malas, ir para Orly). Dias sem nada nos parques: null.
+function janelaLivre(itens: Item[]): [number, number] | null {
+  const noParque = itens.filter((i) => !eFixo(i) && (i.parque === "dlp" || i.parque === "daw") && !isNaN(hm2min(i.hora)));
+  if (!noParque.length) return null;
+  const prim = hm2min(noParque[0].hora), ult = hm2min(noParque[noParque.length - 1].hora);
+  let de = 0, ate = 24 * 60;
+  for (const i of itens) {
+    if (!eFixo(i)) continue;
+    const w = janelaFixa(i);
+    if (!w) continue;
+    if (w[0] < prim) de = Math.max(de, w[1]);
+    else if (w[0] > ult) ate = Math.min(ate, w[0]);
+  }
+  return [de, ate];
+}
+
+async function montarEncaixe(p: Pedido) {
+  const agora = agoraEm(TZ);
+  const ent = p.entidade!;
+  const plano = await rest<Item[]>(`plano?select=id,dia,hora,fim,fuso,titulo,tipo,parque,entidade_id,nota,feito&dia=gte.${agora.data}&order=dia,hora.nullslast,ordem,id`);
+  const porDia = new Map<string, Item[]>();
+  for (const i of plano) { if (!porDia.has(i.dia)) porDia.set(i.dia, []); porDia.get(i.dia)!.push(i); }
+
+  const hojeNaViagem = porDia.has(agora.data);
+  const [horarios, horasEnt, esperas, chuva, live] = await Promise.all([
+    lerHorarios(), lerHorasEnt(ent.id), ent.tipo === "atracao" ? lerEsperas(ent.id) : Promise.resolve(null),
+    porDia.size ? lerChuvaDias([...porDia.keys()][0], [...porDia.keys()].at(-1)!) : Promise.resolve(null),
+    hojeNaViagem ? lerLive() : Promise.resolve(new Map<string, Live>()),
+  ]);
+  const loc = p.locs[ent.id] ?? null;
+  const fav = (id: string) => p.frozen.includes(id) ? "frozen" : p.princesas.includes(id) ? "princesas" : undefined;
+
+  // Os dias em que dá: com tempo nos parques, a atração aberta (se se sabe) e,
+  // se for hoje, ainda com janela à frente.
+  const dias: { data: string; janela: [number, number]; itens: Item[]; horas: HorasEnt | null; parque: HorarioParque | null }[] = [];
+  for (const [d, itens] of porDia) {
+    const j = janelaLivre(itens);
+    if (!j) continue;
+    const pq = horarios[d]?.[ent.parque] ?? null;
+    let [de, ate] = j;
+    if (pq?.abre) {
+      const emt = pq.extra_magic ? hm2min(pq.extra_magic.slice(0, 5)) : NaN;
+      de = Math.max(de, isNaN(emt) ? hm2min(pq.abre) : Math.min(emt, hm2min(pq.abre)));
+      if (pq.fecha) ate = Math.min(ate, hm2min(pq.fecha));
+    }
+    if (d === agora.data) de = Math.max(de, agora.min + 5);
+    const h = horasEnt ? (horasEnt[d] ?? null) : null;
+    if (ate - de < 20) continue;
+    if (horasEnt && Object.keys(horasEnt).some((k) => k >= d) && !h) continue;   // a atração não abre nesse dia
+    dias.push({ data: d, janela: [de, ate], itens, horas: h, parque: pq });
+  }
+  if (!plano.length) throw new ErroIA("A viagem já acabou: não há dias à frente no plano.", 400);
+  if (!dias.length) throw new ErroIA(`Não há nenhum dia à frente com tempo nos parques e ${ent.nome} aberta.`, 400);
+
+  const vivo = live.get(ent.id);
+  const noPlano = plano.filter((i) => i.entidade_id === ent.id);
+  const atracao: Record<string, unknown> = {
+    id: ent.id, nome: ent.nome, tipo: ent.tipo, parque: ent.parque,
+    na_lista_dela: ent.tipo === "espetaculo" || ent.id in p.crianca,
+  };
+  if (p.crianca[ent.id]) atracao.nota = p.crianca[ent.id];
+  if (fav(ent.id)) atracao.favorito = fav(ent.id);
+  if (noPlano.length) atracao.ja_no_plano = noPlano.map((i) => `${i.dia} ${i.hora ? i.hora.slice(0, 5) : "sem hora"}${i.feito ? " (feita)" : ""}`);
+  if (ent.tipo === "atracao") atracao.esperas_habituais = esperas
+    ? { ...esperas, nota: "minutos de fila em média a essa meia hora (de dias normais: num sábado pode ser mais)" } : "ainda sem histórico";
+  if (vivo && hojeNaViagem) {
+    atracao.agora = { estado: vivo.status, espera_min: vivo.queue?.STANDBY?.waitTime ?? null, sessoes_hoje: sessoes(vivo, agora.data, agora.min) };
+  }
+
+  const diasCtx = dias.map((d) => {
+    const hoje = d.data === agora.data;
+    const sess = hoje && vivo ? sessoes(vivo, d.data, 0) : [];
+    const h = d.horas;
+    let antes: number[] | null = null;
+    const itens = d.itens.map((i) => {
+      const sit = p.sitios[String(i.id)] ?? null;
+      const o: Record<string, unknown> = {
+        id: i.id, hora: i.hora ? i.hora.slice(0, 5) : null, titulo: i.titulo, tipo: i.tipo, parque: i.parque, fixo: eFixo(i),
+      };
+      if (i.fim) o.fim = i.fim.slice(0, 5);
+      if (i.feito) o.feito = true;
+      if (i.fuso === "Europe/Lisbon") o.hora_de_lisboa = true;
+      if (i.nota) o.nota = curto(i.nota, 90);
+      const m = aPe(sit, loc);
+      if (m) o.a_pe_ate_a_atracao_min = m;
+      if (sit && antes) { const x = aPe(antes, sit); if (x && x > 1) o.a_pe_do_anterior_min = x; }
+      if (sit) antes = sit;
+      return o;
+    });
+    const c: Record<string, unknown> = {
+      data: d.data, dia_da_semana: diaNome(d.data), e_hoje: hoje,
+      janela_livre: { de: min2hm(d.janela[0]), ate: min2hm(d.janela[1]) },
+      horario_do_parque: d.parque,
+    };
+    if (ent.tipo === "espetaculo") c.sessoes = sess.length ? sess : (h?.s ?? "desconhecidas");
+    else c.horario_da_atracao = h?.a && h?.f ? `${h.a}–${h.f}` : "desconhecido (usa o do parque)";
+    if (chuva) c.chuva_provavel = chuva[d.data]?.length ? chuva[d.data] : "pouca ou nenhuma";
+    c.plano = itens;
+    return c;
+  });
+
+  const dados = {
+    agora: { data: agora.data, hora: agora.hm },
+    parques: {
+      dlp: "Disneyland Park", daw: "Disney Adventure World (o antigo Walt Disney Studios)",
+      hotel: "Hotel Cheyenne (~20 min a pé dos parques)", nota: "os dois parques são lado a lado: ~5–10 min a pé entre as entradas",
+    },
+    pedido: p.pedido ? { preferencia: p.pedido } : null,
+    atracao,
+    sitio_da_atracao_conhecido: !!loc,
+    dias: diasCtx,
+  };
+  return { agora, plano, dias, ent, live, horasEnt, dados };
+}
+type CtxEnc = Awaited<ReturnType<typeof montarEncaixe>>;
 
 /* ---------- o prompt ---------- */
 
@@ -461,6 +667,97 @@ function validar(j: Qualquer, ctx: Ctx) {
   return { resumo: curto(j.resumo, 400), propostas: out, avisos: [...new Set(avisos)], rejeitadas };
 }
 
+/* ---------- encaixar: o prompt, o formato e a validação ---------- */
+
+const SYSTEM_ENCAIXAR = `És o assistente do plano de uma família portuguesa na Disneyland Paris (10–13 de dezembro de 2026): dois adultos e uma filha de 3 anos e meio, fã de Frozen e de princesas. Ficam no Hotel Cheyenne, com meia pensão. Respondes em português de Portugal.
+
+Querem acrescentar UMA atração (ou espetáculo) ao plano e perguntam onde encaixa melhor. Recebes a atração (o sítio, as esperas habituais por meia hora, se é para a idade dela), e, para cada dia que falta: a janela livre, o horário do parque e da atração (ou as sessões, num espetáculo), a chuva provável e o plano desse dia, com os minutos a pé de cada item até à atração. Propões ATÉ ${MAX_OPCOES} opções (dia + hora), da melhor para a pior, em dias ou horas diferentes.
+
+Regras:
+1. Só dentro da "janela_livre" do dia e com a atração aberta (entre a abertura e o fecho; num espetáculo, só a uma das "sessoes"). Se o dia é hoje, nada antes de "agora".
+2. Itens com "fixo": true (voos, ir e vir do aeroporto, malas, check-in/out e as três refeições reservadas) não se mexem e nada se marca em cima deles. Conta com o caminho a pé para lá chegar a horas.
+3. Encaixa num intervalo entre dois itens, de preferência perto (a pé) do de antes ou do de depois: com uma criança de 3 anos, quanto menos andar, melhor. Os minutos a pé de cada item até à atração estão em "a_pe_ate_a_atracao_min" (valem também de um parque para o outro: são lado a lado). Uma atração ocupa a espera habitual a essa hora + ~10 min + o caminho; um espetáculo, ~30 min. Prefere as horas com menos fila.
+4. Nada por cima de outro item nem da sesta. Se for preciso para caber, usa "ajustes": mudar a hora de até ${MAX_AJUSTES} itens NÃO fixos desse dia, poucos minutos (≤30). Sem ajustes, "ajustes": [].
+5. Se já está no plano ou já foi feita, di-lo no resumo (dia e hora) e propõe outra vez só se fizer sentido (repetir uma favorita é normal). Chama os parques pelos nomes em "parques".
+6. Se "na_lista_dela" é false, avisa (nos "avisos") que pode não ser para ela (altura mínima, pode assustar) e propõe na mesma.
+7. Com chuva provável e uma atração ao ar livre, prefere outra hora ou outro dia.
+8. "motivo": uma frase curta (até ~120 caracteres) com números ("a 3 min do Peter Pan; às 9:30 costuma ter ~15 min de fila"). "resumo": 1–2 frases. "avisos": só o que vale a pena saber.`;
+
+const FORMATO_GEMINI_ENCAIXAR = `
+
+Formato da resposta: só um objeto JSON, sem texto à volta:
+{"resumo": "...", "opcoes": [{"dia": "AAAA-MM-DD", "hora": "HH:MM", "motivo": "...", "ajustes": [{"item_id": número, "hora": "HH:MM", "motivo": "..."}]}], "avisos": ["..."]}`;
+
+const EncaixeZ = z.object({
+  resumo: z.string(),
+  opcoes: z.array(z.object({
+    dia: z.string(), hora: z.string(), motivo: z.string(),
+    ajustes: z.array(z.object({ item_id: z.number().int(), hora: z.string(), motivo: z.string() })),
+  })),
+  avisos: z.array(z.string()),
+});
+
+type Ajuste = { item_id: number; hora: string; motivo: string; antes: { hora: string | null; titulo: string } };
+type Opcao = { dia: string; hora: string; motivo: string; ajustes: Ajuste[] };
+
+function validarEncaixe(j: Qualquer, ctx: CtxEnc) {
+  if (!j || typeof j !== "object" || !Array.isArray(j.opcoes)) return null;
+  const avisos: string[] = (Array.isArray(j.avisos) ? j.avisos : []).map(txt).filter(Boolean).slice(0, 4);
+  const rejeitadas: string[] = [];
+  const out: Opcao[] = [];
+  const vistos = new Set<string>();
+  const show = ctx.ent.tipo === "espetaculo";
+  for (const o of j.opcoes) {
+    if (!o || typeof o !== "object" || out.length >= MAX_OPCOES) continue;
+    const d = ctx.dias.find((x) => x.data === txt(o.dia));
+    let hora = horaValida(o.hora);
+    if (!d) { rejeitadas.push(`dia ${txt(o.dia) || "?"} fora dos que dão`); continue; }
+    if (!hora) { rejeitadas.push("sem hora"); continue; }
+    // Espetáculo: só às sessões (acerta para a mais perto, até 10 min).
+    const vivo = d.data === ctx.agora.data ? ctx.live.get(ctx.ent.id) : undefined;
+    const sess = show ? (vivo && sessoes(vivo, d.data, 0).length ? sessoes(vivo, d.data, 0) : d.horas?.s ?? []) : [];
+    if (show && sess.length && !sess.includes(hora)) {
+      const m = hm2min(hora);
+      const perto = sess.reduce((b, t) => (Math.abs(hm2min(t) - m) < Math.abs(hm2min(b) - m) ? t : b));
+      if (Math.abs(hm2min(perto) - m) > 10) { rejeitadas.push(`${hora}: não há sessão`); continue; }
+      hora = perto;
+    }
+    const m = hm2min(hora);
+    // (um espetáculo pode ser mesmo ao fecho: o do castelo e o do lago são)
+    if (m < d.janela[0] - 5 || m > d.janela[1] - (show ? 0 : 15)) { rejeitadas.push(`${d.data} ${hora}: fora da janela livre`); continue; }
+    if (!show && d.horas?.a && d.horas?.f && (m < hm2min(d.horas.a) || m > hm2min(d.horas.f) - 10)) {
+      rejeitadas.push(`${d.data} ${hora}: a atração está fechada`); continue;
+    }
+    // Os ajustes: só itens não fixos desse dia, por fazer, e para uma hora que sirva.
+    const porId = new Map(d.itens.map((i) => [i.id, i]));
+    const fixos = d.itens.filter(eFixo).map((i) => ({ i, w: janelaFixa(i) })).filter((x) => x.w);
+    const choca = (hm: string, ignorar?: number) => { const x = hm2min(hm); return fixos.find((f) => f.i.id !== ignorar && x >= f.w![0] && x < f.w![1])?.i; };
+    const ajustes: Ajuste[] = [];
+    for (const a of Array.isArray(o.ajustes) ? o.ajustes : []) {
+      if (ajustes.length >= MAX_AJUSTES) break;
+      const it = porId.get(Number(a?.item_id));
+      const h = horaValida(a?.hora);
+      if (!it || !h || eFixo(it) || it.feito) { rejeitadas.push(`ajuste ao item ${a?.item_id ?? "?"} inválido`); continue; }
+      if (it.hora && it.hora.slice(0, 5) === h) continue;
+      if (d.data === ctx.agora.data && hm2min(h) < ctx.agora.min) { rejeitadas.push(`ajuste para ${h}: já passou`); continue; }
+      if (choca(h, it.id)) { rejeitadas.push(`ajuste para ${h}: choca com um fixo`); continue; }
+      if (ajustes.some((x) => x.item_id === it.id)) continue;
+      ajustes.push({ item_id: it.id, hora: h, motivo: curto(a?.motivo, 120), antes: { hora: it.hora ? it.hora.slice(0, 5) : null, titulo: it.titulo } });
+    }
+    const f = choca(hora);
+    if (f) { rejeitadas.push(`${hora} choca com "${f.titulo}"`); continue; }
+    // Nada à mesma hora que outro item por fazer (a menos que um ajuste o tire de lá).
+    const horaDe = (i: Item) => ajustes.find((x) => x.item_id === i.id)?.hora ?? (i.hora ? i.hora.slice(0, 5) : null);
+    const igual = d.itens.find((i) => !i.feito && i.tipo !== "reserva" && horaDe(i) === hora);
+    if (igual) { rejeitadas.push(`${d.data} ${hora}: já lá está "${igual.titulo}"`); continue; }
+    const k = `${d.data} ${hora}`;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    out.push({ dia: d.data, hora, motivo: curto(o.motivo, 160), ajustes });
+  }
+  return { resumo: curto(j.resumo, 400), opcoes: out, avisos: [...new Set(avisos)], rejeitadas };
+}
+
 /* ---------- registo central (ia_uso), como no PlanoFerias ---------- */
 
 type Uso = { entrada: number; saida: number; pensamento: number };
@@ -500,7 +797,8 @@ async function custoEstimadoEur(modelo: string | null, u: Uso): Promise<number |
   return Math.round(naMoeda * (t.cambio[p.conta] ?? 1) * 1_000_000) / 1_000_000;
 }
 async function registarIaUso(a: {
-  estado: "ok" | "erro"; reg: Registo; ms: number; quem: string | null; erro?: string; detalhe: Record<string, unknown>;
+  estado: "ok" | "erro"; reg: Registo; ms: number; quem: string | null; erro?: string;
+  funcionalidade: "rever" | "encaixar"; detalhe: Record<string, unknown>;
 }): Promise<number | null> {
   let custo: number | null = null;
   try {
@@ -511,7 +809,7 @@ async function registarIaUso(a: {
       headers: { apikey: SB_SRV, Authorization: `Bearer ${SB_SRV}`, "Content-Type": "application/json", "Content-Profile": "ia_uso", Prefer: "return=minimal" },
       signal: AbortSignal.timeout(5_000),
       body: JSON.stringify({
-        app: "disney", funcao: "disney-ia", funcionalidade: "rever",
+        app: "disney", funcao: "disney-ia", funcionalidade: a.funcionalidade,
         estado: a.estado, modelo: a.reg.modelo, pesquisa_web: false,
         tokens_entrada: u.entrada || null, tokens_saida: u.saida || null, tokens_pensamento: u.pensamento || null,
         tokens_total: (u.entrada + u.saida + u.pensamento) || null,
@@ -526,6 +824,27 @@ async function registarIaUso(a: {
   }
   return custo;
 }
+
+/* ---------- a tarefa (rever ou encaixar), igual para os dois motores ---------- */
+
+type Tarefa<T> = {
+  system: string;            // o prompt de sistema (ao Gemini junta-se o formato)
+  formato: string;           // o formato JSON, por extenso, para o Gemini
+  schema: z.ZodType;         // o formato para os structured outputs do Claude
+  textos: string[];          // a mensagem do utilizador
+  validar: (j: unknown) => T | null;
+};
+const tarefaRever = (ctx: Ctx): Tarefa<NonNullable<ReturnType<typeof validar>>> => ({
+  system: SYSTEM, formato: FORMATO_GEMINI, schema: RespostaZ,
+  textos: [`Pedido: ${ctx.dados.pedido.texto}`, mensagemDe(ctx)],
+  validar: (j) => validar(j, ctx),
+});
+const tarefaEncaixar = (ctx: CtxEnc): Tarefa<NonNullable<ReturnType<typeof validarEncaixe>>> => ({
+  system: SYSTEM_ENCAIXAR, formato: FORMATO_GEMINI_ENCAIXAR, schema: EncaixeZ,
+  textos: ["Dados (JSON):\n" + JSON.stringify(ctx.dados)
+    + `\n\nOnde encaixar "${ctx.ent.nome}"? Devolve só o JSON pedido.`],
+  validar: (j) => validarEncaixe(j, ctx),
+});
 
 /* ---------- Gemini (mesma escolha de modelo das funções irmãs) ---------- */
 
@@ -556,15 +875,15 @@ async function descobrirFlash(key: string, signal: AbortSignal): Promise<string[
   return _flash ?? [];
 }
 
-async function pedirGemini(ctx: Ctx, key: string, reg: Registo) {
+async function pedirGemini<T>(t: Tarefa<T>, key: string, reg: Registo): Promise<T> {
   const fim = Date.now() + PRAZO_MS;
   const corpoBase = {
-    system_instruction: { parts: [{ text: SYSTEM + FORMATO_GEMINI }] },
-    contents: [{ role: "user", parts: [{ text: `Pedido: ${ctx.dados.pedido.texto}` }, { text: mensagemDe(ctx) }] }],
+    system_instruction: { parts: [{ text: t.system + t.formato }] },
+    contents: [{ role: "user", parts: t.textos.map((text) => ({ text })) }],
   };
   const motivos: string[] = [];
   let chaveRecusada = false;
-  const tentar = async (m: string, pensar: boolean): Promise<Qualquer | null> => {
+  const tentar = async (m: string, pensar: boolean): Promise<T | null> => {
     const resta = fim - Date.now();
     if (resta < 5_000) { motivos.push(`sem tempo (${m})`); return null; }
     reg.modelo = m;
@@ -592,7 +911,7 @@ async function pedirGemini(ctx: Ctx, key: string, reg: Registo) {
     reg.tentativas.push({ modelo: m, estado: cand?.finishReason ?? 200, uso });
     const texto = (cand?.content?.parts ?? []).filter((x: Qualquer) => !x?.thought).map((x: Qualquer) => x?.text ?? "").join("").trim();
     if (!texto) { motivos.push(`${cand?.finishReason || d?.promptFeedback?.blockReason || "vazio"} (${m})`); return null; }
-    const res = validar(extrairJson(texto), ctx);
+    const res = t.validar(extrairJson(texto));
     if (!res) { motivos.push(`resposta ilegível (${m})`); return null; }
     return res;
   };
@@ -619,7 +938,7 @@ async function pedirGemini(ctx: Ctx, key: string, reg: Registo) {
 
 /* ---------- Claude Haiku (structured outputs) ---------- */
 
-async function pedirClaude(ctx: Ctx, key: string, reg: Registo) {
+async function pedirClaude<T>(t: Tarefa<T>, key: string, reg: Registo): Promise<T> {
   reg.modelo = CLAUDE_MODELO;
   const client = new Anthropic({ apiKey: key, timeout: PRAZO_MS, maxRetries: 1 });
   let msg;
@@ -627,12 +946,9 @@ async function pedirClaude(ctx: Ctx, key: string, reg: Registo) {
     const stream = client.messages.stream({
       model: CLAUDE_MODELO,
       max_tokens: 16000,
-      output_config: { effort: CLAUDE_EFFORT, format: zodOutputFormat(RespostaZ) },
-      system: SYSTEM,
-      messages: [{ role: "user", content: [
-        { type: "text", text: `Pedido: ${ctx.dados.pedido.texto}` },
-        { type: "text", text: mensagemDe(ctx) },
-      ] }],
+      output_config: { effort: CLAUDE_EFFORT, format: zodOutputFormat(t.schema) },
+      system: t.system,
+      messages: [{ role: "user", content: t.textos.map((text) => ({ type: "text" as const, text })) }],
     });
     msg = await stream.finalMessage();
   } catch (e) {
@@ -644,7 +960,7 @@ async function pedirClaude(ctx: Ctx, key: string, reg: Registo) {
   reg.tentativas.push({ modelo: CLAUDE_MODELO, estado: msg.stop_reason ?? 200, uso });
   if (msg.stop_reason === "refusal") throw new ErroIA("O Claude recusou este pedido. Experimenta com o Gemini (Mais › IA).", 422);
   if (msg.stop_reason === "max_tokens") throw new ErroIA("A resposta ficou a meio. Tenta outra vez.", 502);
-  const res = validar(msg.parsed_output, ctx);
+  const res = t.validar(msg.parsed_output);
   if (!res) throw new ErroIA("O Claude não devolveu um resultado válido. Tenta outra vez.", 502);
   return res;
 }
@@ -688,19 +1004,22 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Pedido demasiado grande" }, 413);
   }
 
+  const enc = p.modo === "encaixar";
   if (servico && p.so_contexto) {
-    try { return json((await montarContexto(p)).dados); } catch (e) { const { status, msg } = erroInfo(e); return json({ error: msg }, status); }
+    try { return json((enc ? await montarEncaixe(p) : await montarContexto(p)).dados); }
+    catch (e) { const { status, msg } = erroInfo(e); return json({ error: msg }, status); }
   }
 
   // A partir daqui cada pedido fica no registo central, corra bem ou mal.
   const t0 = Date.now(), reg = novoRegisto();
   if (p.motor === "claude") reg.modelo = CLAUDE_MODELO;
-  const detalhe: Record<string, unknown> = {
-    funcionalidade: "rever", motor: p.motor, dia: p.dia, atalho: p.atalho,
-    pedido_chars: p.pedido.length, com_posicao: !!p.posicao, ...(servico ? { servico: true } : {}),
-  };
+  const detalhe: Record<string, unknown> = enc
+    ? { funcionalidade: "encaixar", motor: p.motor, entidade_id: p.entidade!.id, tipo: p.entidade!.tipo, pedido_chars: p.pedido.length,
+      com_posicao: !!p.posicao, ...(servico ? { servico: true } : {}) }
+    : { funcionalidade: "rever", motor: p.motor, dia: p.dia, atalho: p.atalho,
+      pedido_chars: p.pedido.length, com_posicao: !!p.posicao, ...(servico ? { servico: true } : {}) };
   const registar = (estado: "ok" | "erro", extra: Record<string, unknown>, erro?: string) =>
-    registarIaUso({ estado, reg, ms: Date.now() - t0, quem, erro, detalhe: { ...detalhe, ...extra } });
+    registarIaUso({ estado, reg, ms: Date.now() - t0, quem, erro, funcionalidade: enc ? "encaixar" : "rever", detalhe: { ...detalhe, ...extra } });
 
   const keyNome = p.motor === "claude" ? "ANTHROPIC_API_KEY" : "GEMINI_API_KEY";
   const key = Deno.env.get(keyNome);
@@ -709,19 +1028,35 @@ Deno.serve(async (req: Request) => {
     await registar("erro", { passo: "sem_chave" }, msg);
     return json({ error: msg }, 500);
   }
+  const pedir = <T,>(t: Tarefa<T>) => (p.motor === "claude" ? pedirClaude(t, key, reg) : pedirGemini(t, key, reg));
+  const falhou = async (e: unknown, passo: string) => {
+    const { status, msg } = erroInfo(e);
+    if (passo === "ia" && !(e instanceof ErroIA)) console.error("[disney-ia] erro", e);
+    await registar("erro", { passo }, msg);
+    return json({ error: msg }, status);
+  };
+
+  if (enc) {
+    let ctx: CtxEnc;
+    try { ctx = await montarEncaixe(p); } catch (e) { return await falhou(e, "contexto"); }
+    Object.assign(detalhe, { dias: ctx.dias.length, ao_vivo: ctx.live.size > 0, horarios_atracao: !!ctx.horasEnt });
+    try {
+      const res = await pedir(tarefaEncaixar(ctx));
+      const custo = await registar("ok", { opcoes: res.opcoes.length, ajustes: res.opcoes.reduce((n, o) => n + o.ajustes.length, 0),
+        rejeitadas: res.rejeitadas.length, avisos: res.avisos.length });
+      return json({
+        resumo: res.resumo, opcoes: res.opcoes, avisos: res.avisos, rejeitadas: res.rejeitadas.length,
+        entidade: p.entidade, modelo: reg.modelo, custo_eur: custo, ms: Date.now() - t0,
+      });
+    } catch (e) { return await falhou(e, "ia"); }
+  }
 
   let ctx: Ctx;
-  try {
-    ctx = await montarContexto(p);
-  } catch (e) {
-    const { status, msg } = erroInfo(e);
-    await registar("erro", { passo: "contexto" }, msg);
-    return json({ error: msg }, status);
-  }
+  try { ctx = await montarContexto(p); } catch (e) { return await falhou(e, "contexto"); }
   Object.assign(detalhe, { itens: ctx.plano.length, candidatos: ctx.candidatos.length, hoje: ctx.hoje, ao_vivo: ctx.hoje && ctx.live.size > 0 });
 
   try {
-    const res = p.motor === "claude" ? await pedirClaude(ctx, key, reg) : await pedirGemini(ctx, key, reg);
+    const res = await pedir(tarefaRever(ctx));
     const porAcao: Record<string, number> = {};
     for (const x of res.propostas) porAcao[x.acao] = (porAcao[x.acao] ?? 0) + 1;
     const custo = await registar("ok", { propostas: res.propostas.length, por_acao: porAcao, rejeitadas: res.rejeitadas.length, avisos: res.avisos.length });
@@ -729,10 +1064,5 @@ Deno.serve(async (req: Request) => {
       resumo: res.resumo, propostas: res.propostas, avisos: res.avisos, rejeitadas: res.rejeitadas.length,
       modelo: reg.modelo, custo_eur: custo, ms: Date.now() - t0,
     });
-  } catch (e) {
-    const { status, msg } = erroInfo(e);
-    if (!(e instanceof ErroIA)) console.error("[disney-ia] erro", e);
-    await registar("erro", { passo: "ia" }, msg);
-    return json({ error: msg }, status);
-  }
+  } catch (e) { return await falhou(e, "ia"); }
 });

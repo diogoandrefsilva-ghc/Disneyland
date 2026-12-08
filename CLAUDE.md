@@ -115,12 +115,25 @@ sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
   malas, check-in/out, dia em Lisboa, as três refeições marcadas), não põe
   nada em cima deles nem no passado, e só acrescenta atrações dos candidatos
   (as de `CRIANCA`) e espetáculos.
+- **Onde encaixar** (`modo: "encaixar"`): na folha de uma atração ou
+  espetáculo, em "Adicionar ao plano", o botão "✨ Onde encaixar?"
+  (`encPedir`, secção ONDE ENCAIXAR (IA) de `app.js`; só enquanto há dias da
+  viagem à frente e só quando se toca). A função vê os dias que faltam: a
+  janela livre de cada um (`janelaLivre`: depois de chegar/check-in, antes das
+  malas/Orly, dentro do horário do parque, com o Extra Magic Time), o horário
+  da atração ou as sessões, as esperas habituais por meia hora
+  (`disney.esperas`), a chuva e o plano com os minutos a pé até lá. Devolve
+  até 3 opções (dia + hora + motivo), cada uma com até 3 `ajustes` (mexer
+  ≤30 min em itens não fixos desse dia para caber). Valida: dentro da janela,
+  com a atração aberta, espetáculos só às sessões (acerta até 10 min), nada
+  em cima de um fixo nem à mesma hora de outro item por fazer. "＋ Pôr aqui"
+  (`encPor`) grava os ajustes e o item novo (nota "✨ motivo").
 - Dois motores à escolha (na folha ou em Mais; `dl_ia_motor`): Gemini Flash
   (`GEMINI_API_KEY`; mesma escolha de modelo do PlanoFerias) ou Claude Haiku
   (`ANTHROPIC_API_KEY`; structured outputs). Secrets partilhados.
 - Registo do gasto: cada pedido (ok ou erro) vai para `ia_uso.registos` (app
-  `disney`, funcao `disney-ia`, funcionalidade `rever`; o painel é o
-  AI-API-Control). Nunca guarda o texto do pedido. Sem limite de uso.
+  `disney`, funcao `disney-ia`, funcionalidade `rever` ou `encaixar`; o painel
+  é o AI-API-Control). Nunca guarda o texto do pedido. Sem limite de uso.
 - `verify_jwt` ligado; só entra quem está em `allowed_users`. A service role
   também entra (testes via `pg_net`, `quem` fica nulo); com `so_contexto: true`
   devolve só o contexto, sem chamar a IA nem registar.
@@ -140,14 +153,20 @@ quando ficariam a menos de 30 px ao zoom atual e separam-se ao aproximar.
 Na folha do item há um mapa pequeno para escolher/acertar o sítio.
 
 ## Horários e distâncias
-- No Plano, cada item ligado a uma atração/espetáculo tem uma linha pequena
-  com os horários desse dia (`horariosItem`): as sessões (a do plano a negrito;
-  hoje, as que passaram riscadas; hoje manda o `/live` se já as tiver) ou
-  a hora de abertura–fecho. Fica a laranja com ⚠️ quando a hora do plano não
-  bate (não há sessão a essa hora, ainda não abriu, já fechou), com um botão
-  para acertar num toque (`acertarHora`: a sessão mais perto, ou a hora a que
-  abre; nada muda sem esse toque). O aviso `acertar` da vigia traz o botão
-  "📅 Acertar no plano", que abre esse dia.
+- O cartão do Plano é curto de propósito (`cartaoItem`): a nota numa só linha
+  (escondida quando feito), o parque só quando muda em relação ao item de
+  antes, o lembrete como "🔔 N min" e, nas atrações, UMA pastilha de estado
+  (`pillsVivo`: 🚧 em obras › 🟠 parada › ⚪ fechada › "🟢 N min de fila agora"
+  › "⏱ ~N min de fila", a habitual). As notas do plano são curtas: o detalhe
+  vai para a folha da atração.
+- Os espetáculos do plano têm uma linha pequena com as sessões desse dia
+  (`horariosItem`; no máximo 5, à volta da do plano, que vai a negrito; hoje,
+  as que passaram riscadas; hoje manda o `/live` se já as tiver). Nas atrações
+  a linha só aparece quando há problema. Fica a laranja com ⚠️ quando a hora
+  do plano não bate (não há sessão a essa hora, ainda não abriu, já fechou),
+  com um botão para acertar num toque (`acertarHora`: a sessão mais perto, ou
+  a hora a que abre; nada muda sem esse toque). O aviso `acertar` da vigia
+  traz o botão "📅 Acertar no plano", que abre esse dia.
 - No Ao vivo, cada linha tem os minutos e metros a pé (`aPeTxt`: 1,3 × a
   linha reta, ~4 km/h, como no mapa) desde onde estão (GPS, se já autorizado
   e a menos de 2,5 km da entrada) ou desde a entrada do parque
@@ -157,7 +176,7 @@ Na folha do item há um mapa pequeno para escolher/acertar o sítio.
 
 ## Esperas e atrações
 - A espera **agora** vem do `/live` (Ao vivo, Atrações e, no próprio dia, o
-  Plano: "🟢 espera agora 25 min"). A **habitual** ("⏱ costuma ~35 min") é a
+  Plano: "🟢 25 min de fila agora"). A **habitual** ("⏱ ~35 min de fila") é a
   média de `disney.esperas` para essa meia hora (`ESP`, `dl_esperas`, de 30
   em 30 min; `esperaTipica`): no Plano, à hora do item; no Ao vivo, agora,
   a dizer se está abaixo/acima do costume; na folha, quando há menos e mais
