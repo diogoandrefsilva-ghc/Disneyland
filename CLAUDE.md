@@ -21,7 +21,7 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  AGORA (o percurso) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
@@ -131,6 +131,10 @@ sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
   e os horários (api.themeparks.wiki) e a chuva (open-meteo). A app manda o
   texto, o dia, a posição (só se for hoje e o GPS já estiver autorizado), os
   sítios no mapa (`posDe`, `LOCS.m`, `SITIOS`) e `CRIANCA`/`FROZEN`/`PRINCESAS`.
+- A resposta mostra-se como **o dia como fica** (`iaComoFicaHtml`: a lista do que
+  vem com as propostas aplicadas — novo / era HH:MM / sai) e UM botão "✓ Usar
+  este plano" (grava todas e fecha); "Escolher só algumas mudanças" abre as
+  propostas uma a uma (Aceitar/Ignorar).
 - Valida tudo antes de devolver: não mexe nos fixos (voos, ir e vir de Orly,
   malas, check-in/out, dia em Lisboa, as três refeições marcadas), não põe
   nada em cima deles nem no passado, e só acrescenta atrações dos candidatos
@@ -168,8 +172,24 @@ sozinho: a app grava só as propostas aceites (o motivo fica na nota, com ✨).
 - Publicar: `supabase functions deploy disney-ia` (ou pelo MCP do Supabase,
   com `index.ts` e `deno.json`).
 
+## Agora (o percurso)
+O separador Plano tem três vistas (🧭 Agora | 🗓️ Agenda | 🗺️ Mapa, guardada em
+`dl_vista`; a Agora é a de arranque desde o build 13). A **Agora** (`renderAgora`,
+secção AGORA de `app.js`) é para quem está no parque e se perde: só hoje e só o
+que falta (`agoraDoDia`: o item a decorrer, os que vêm, os sem hora em "Se der
+tempo"). Em cima, "▶ Agora" (✓ Já fizemos / ✗ Saltar); depois o cartão grande
+"A seguir" com a hora, o sítio (`ondeAg`: só nomes próprios, ou o parque quando
+muda), "🚶 Saiam às HH:MM · N min a pé" (contado do sítio do item a decorrer,
+senão do GPS, senão do último sítio; 3 min de folga) e o botão verde do Google
+Maps. O mapa (`AG`, uma instância só) mostra o ponto azul (watchPosition só com
+a vista à frente; liga sozinho se a localização já foi autorizada, senão
+"📍 Mostrar onde estou"), ▶/1/2/3… (os números da lista "Depois"), a linha
+cheia azul de onde estão até ao destino e o resto tracejado. No fim do dia, o
+caminho para o hotel e o 1.º item de amanhã. "✗ Saltar" (`agSaltar`) grava o
+`nao_feito` (desfaz-se na folha do item). Na Agenda de hoje, o que já passou
+(3 ou mais) fica fechado em "✓ N já passaram".
+
 ## O mapa
-O separador Plano tem duas vistas (Agenda | Mapa, guardada em `dl_vista`).
 O mapa é Leaflet com os mosaicos do OpenStreetMap (`tile.openstreetmap.org`,
 com `crossOrigin` para a cache do SW). O sítio de cada item, por ordem:
 `lat`/`lng` do item → `SITIOS` (palcos e sítios de espetáculos postos à
@@ -234,4 +254,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 12, `disneyland-v12`).
+build 13, `disneyland-v13`).

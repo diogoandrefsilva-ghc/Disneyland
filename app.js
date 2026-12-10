@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 12;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 13;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -48,6 +48,7 @@ const SITIOS = {
   'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87345, 2.77605, 'Castle Stage, atrás do castelo'],
   '00e5085b-f054-4d69-ade7-b38aa0fd1baa': [48.87406, 2.77810, 'Videopolis (Discoveryland)'],
   '000d0808-5322-4e37-81b4-1ede6118007e': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
+  '7d0660a9-cc08-45c0-9ab7-2699f5369771': [48.87240, 2.77700, 'Em frente ao castelo (Central Plaza)'],   // Disney Tales of Magic: vê-se daqui
   'c33ca364-5b9b-45f9-813e-8d0f820fdd18': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
   'fd48752c-80dc-4993-aff2-3d6ea33593e4': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
   'c122d2e4-7fb7-4360-bb73-f0dc37a38179': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
@@ -571,7 +572,7 @@ let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou
 let ATR_T = 'atr', ATR_F = 'todas', ATR_Q = '';  // Atrações: atr | shows · todas | ela | plano | feitas · pesquisa
 function tab(t, semScroll) {
   TAB = t;
-  if (t !== 'dia') pararGeo();
+  if (t !== 'dia') { pararGeo(); agGeoParar(); }
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('on', s.id === 's-' + t));
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === t));
   if (t === 'avisos') { lsSet('dl_avisos_vistos', AVISOS[0]?.id || 0); pintarBadge(); }
@@ -601,6 +602,7 @@ function pintarBadge() {
   b.hidden = !n || TAB === 'avisos';
   b.textContent = n > 9 ? '9+' : n;
 }
+let PASSADOS_ABERTO = false;    // a Agenda de hoje com o que já passou à vista
 function escolherDia(d) { DIA = d; renderDia(); history.replaceState(null, '', '#dia-' + d); }
 
 /* ── ECRÃ DO PLANO ───────────────────────────────────────────────────── */
@@ -616,11 +618,13 @@ function renderDia() {
   const faltam = Math.round((dUTC(DIAS[0]) - dUTC(hoje)) / 86400000);
   let html = '';
 
+  const segVista = `<div class="seg vista">${[['agora', '🧭 Agora'], ['agenda', '🗓️ Agenda'], ['mapa', '🗺️ Mapa']].map(([v, t]) =>
+    `<button type="button" class="${VISTA === v ? 'on' : ''}" onclick="mudarVista('${v}')">${t}</button>`).join('')}</div>`;
+  if (VISTA === 'agora') { renderAgora(segVista); return; }
+
   html += '<div class="chips dias">' + DIAS.map((d) =>
     `<button type="button" class="chip${d === DIA ? ' on' : ''}${d === hoje ? ' hoje' : ''}" onclick="escolherDia('${d}')">${diaCurto(d)}</button>`).join('') + '</div>';
-
-  html += `<div class="seg vista">${[['agenda', '🗓️ Agenda'], ['mapa', '🗺️ Mapa']].map(([v, t]) =>
-    `<button type="button" class="${VISTA === v ? 'on' : ''}" onclick="mudarVista('${v}')">${t}</button>`).join('')}</div>`;
+  html += segVista;
   if (VISTA === 'mapa') {
     $('s-dia').innerHTML = html + '<div id="mapa-slot" class="mapa-slot"></div>' + listaMapa(DIA === hoje);
     montarMapa();
@@ -665,11 +669,17 @@ function renderDia() {
   const itens = PLANO.filter((i) => i.dia === DIA);
   html += '<div class="linha">';
   let pusAgora = DIA !== hoje, pqAntes = null;
-  for (const it of itens) {
+  // Hoje, o que já passou (3 ou mais) fica fechado numa linha: abre-se ao tocar.
+  let nPass = 0;
+  if (DIA === hoje) { const k = itens.findIndex((i) => !i.hora || ePorFazer(i, agora)); nPass = k < 0 ? itens.length : k; }
+  if (nPass < 3) nPass = 0;
+  itens.forEach((it, k) => {
+    if (nPass && k === 0) html += `<details class="passados"${PASSADOS_ABERTO ? ' open' : ''} ontoggle="PASSADOS_ABERTO=this.open"><summary>✓ ${nPass} já passaram</summary>`;
     if (!pusAgora && minParis(it) > agora.min) { html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`; pusAgora = true; }
     html += cartaoItem(it, DIA === hoje, it.parque !== pqAntes);   // o sítio (parque, hotel) só quando muda
     if (it.parque) pqAntes = it.parque;
-  }
+    if (nPass && k === nPass - 1) html += '</details>';
+  });
   if (!pusAgora && itens.length) html += `<div class="agora-l"><span>agora · ${h0(agora.hm)}</span></div>`;
   if (!itens.length) html += '<div class="vazio">Nada planeado para este dia.</div>';
   html += `<button type="button" class="btn-add" onclick="abrirItem(null,'${DIA}')">＋ Adicionar a ${esc(diaCurto(DIA))}</button></div>`;
@@ -835,7 +845,8 @@ async function marcarFeito(id, sim, reabrir) {
    estejam: não vão ao mapa (a não ser que se lhes escolha um sítio).
    O mapa é UM só (MAPA, dentro de MAPA_W): cada renderDia muda-o de sítio
    para o novo #mapa-slot, sem perder o zoom nem a posição. */
-let VISTA = lsGet('dl_vista', 'agenda');   // agenda | mapa
+let VISTA = lsGet('dl_vista', 'agora');    // agora | agenda | mapa
+if (!lsGet('dl_vista13', 0)) { VISTA = 'agora'; lsSet('dl_vista', VISTA); lsSet('dl_vista13', 1); }
 let LOCS = lsGet('dl_locs', { at: 0, m: {} });
 let MAPA = null, MAPA_W = null, MAPA_CAMADA = null, MAPA_DIA = null, MAPA_ASSIN = '', MAPA_ABERTO = null;
 let MAPA_MK = {};          // id do item → marcador
@@ -893,6 +904,8 @@ const camadaMosaicos = (extra) => L.tileLayer(MAPA_TILES, Object.assign({
 function mudarVista(v) {
   VISTA = v; lsSet('dl_vista', v);
   if (v !== 'mapa') pararGeo();
+  if (v !== 'agora') agGeoParar();
+  window.scrollTo(0, 0);
   renderDia();
 }
 
@@ -1098,8 +1111,315 @@ function pararGeo() {
   MAPA_W?.querySelector('.geo')?.classList.remove('on');
 }
 
+/* ── AGORA (o percurso) ──────────────────────────────────────────────────
+   No dia da viagem, o mais simples possível, para quem está no parque: o que
+   está a decorrer, o PRÓXIMO sítio (a que horas, a quantos minutos a pé, a
+   que horas sair, e o caminho no Google Maps) e um mapa só com o que falta:
+   onde estão (o ponto azul, se o telemóvel deixar) → o próximo → o seguinte.
+   O que já passou não aparece. O resto do dia vem por baixo, como uma linha
+   de metro, com os minutos a pé entre cada sítio. O mapa é UM só (AG.w),
+   mudado de sítio a cada desenho, como o do plano. */
+const AG = { w: null, map: null, camada: null, eu: null, euCirc: null, linhaEu: null, assin: '', enq: '',
+  geo: null, pos: null, acc: null, at: 0, perm: null, desenhadoEm: null, ini: null, alvo: null };
+const RESORT_C = [48.8694, 2.7820];
+// Onde estão, se o GPS os pôs no resort (a menos de 3 km do meio).
+const agPerto = () => (AG.pos && Date.now() - AG.at < 300000 && metros(AG.pos, RESORT_C) < 3000 ? AG.pos : null);
+const minHm = (m) => { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+function faltaTxt(m) {
+  if (m <= 0) return 'agora';
+  if (m < 60) return `daqui a ${m} min`;
+  return `daqui a ${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
+}
+// "Peter Pan's Flight / Peter Pan's Flight" não diz nada: aí vai o parque.
+function nomeSitio(it, ps) {
+  if (!ps) return '';
+  return ps.nome && it.titulo.toLowerCase().includes(ps.nome.toLowerCase().slice(0, 12)) ? (LOCAIS[it.parque] || '') : (ps.nome || '');
+}
+// O sítio, só quando diz alguma coisa: um nome próprio (o palco, a zona), ou
+// o parque quando muda (ir para o Adventure World).
+function ondeAg(it, ps, pqAntes) {
+  const n = nomeSitio(it, ps);
+  if (n && !Object.values(LOCAIS).includes(n)) return n;
+  return it.parque && it.parque !== pqAntes && LOCAIS[it.parque] && it.parque !== 'aeroporto' ? LOCAIS[it.parque] : '';
+}
+const distTxt = (m) => { const c = m * 1.3; return c < 1000 ? Math.max(10, Math.round(c / 10) * 10) + ' m' : (c / 1000).toFixed(1).replace('.', ',') + ' km'; };
+
+// O que falta de hoje: o item a decorrer, os que vêm (sem os riscados nem os
+// já feitos à mão), os sem hora ("se der tempo") e o último sítio por onde
+// passaram (de onde se conta o caminho quando não há GPS).
+function agoraDoDia(a) {
+  const itens = PLANO.filter((i) => i.dia === a.data && !i.nao_feito);
+  const atual = itens.find((i) => i.hora && estadoDe(i, a) === 'agora') || null;
+  const prox = itens.filter((i) => i.hora && estadoDe(i, a) === 'futuro');
+  const semHora = itens.filter((i) => !i.hora && !i.feito);
+  const antes = itens.filter((i) => i.hora && eFeito(i, a) && posDe(i)).pop() || null;
+  return { atual, prox, semHora, antes };
+}
+
+function renderAgora(html) {
+  const a = agoraEm(TZ);
+  if (!DIAS.includes(a.data)) {
+    $('s-dia').innerHTML = html + `<div class="card ag-fora"><b>🧭 Agora</b><p class="mu">${a.data < DIAS[0]
+      ? 'No dia da viagem, aqui aparece o próximo sítio, a que horas sair e o caminho no mapa.'
+      : 'A viagem acabou. Até à próxima! ✨'}</p></div>`;
+    return;
+  }
+  DIA = a.data;
+  const { atual, prox, semHora, antes } = agoraDoDia(a);
+  const eu = agPerto();
+  const pAtual = atual ? posDe(atual) : null;
+  const longeDoAtual = !!(eu && pAtual && metros(eu, pAtual.p) > 150);
+  // De onde se conta o caminho para o próximo: do sítio do que está a decorrer
+  // (é de lá que vão sair), senão de onde estão, senão do último sítio.
+  const de = pAtual ? { p: pAtual.p, txt: atual.titulo, eu: false }
+    : eu ? { p: eu, txt: 'onde estão', eu: true }
+    : antes ? { p: posDe(antes).p, txt: antes.titulo, eu: false } : null;
+  const pqAgora = (atual || antes)?.parque || null;
+
+  html += `<div class="ag-cab"><b>${esc(diaLongo(a.data))}</b><span>${h0(a.hm)}</span></div>`;
+
+  // Onde estão (o GPS): o botão, quando ainda não deixaram.
+  if (!eu) {
+    html += AG.perm === 'denied'
+      ? '<p class="ag-gps mu">📍 Sem acesso à localização (Definições › Privacidade › Localização › Safari).</p>'
+      : AG.geo != null ? '<p class="ag-gps mu">📍 A procurar onde estão…</p>'
+      : `<button type="button" class="ag-gps-bt" onclick="agGeoIniciar(true)">📍 Mostrar onde estou no mapa</button>`;
+  }
+
+  // ▶ A decorrer
+  if (atual) {
+    const fim = fimParis(atual);
+    const d = longeDoAtual ? metros(eu, pAtual.p) : null;
+    html += `<div class="card ag-atual t-${esc(atual.tipo)}"><small class="ag-et">▶ Agora · até às ${minHm(fim)}</small>
+      <div class="ag-tit" onclick="verItem(${atual.id})">${(TIPOS[atual.tipo] || TIPOS.outro)[0]} <b>${esc(atual.titulo)}</b></div>
+      ${pAtual && (ondeAg(atual, pAtual, antes?.parque) || d != null) ? `<small class="mu">${[ondeAg(atual, pAtual, antes?.parque) ? '📍 ' + esc(ondeAg(atual, pAtual, antes?.parque)) : '', d != null ? `🚶 ${minutosAPe(d)} min daqui` : ''].filter(Boolean).join(' · ')}</small>` : ''}
+      <div class="ag-bts">${d != null ? `<a class="btn-gmaps" href="${gmapsAPe(pAtual.p)}" target="_blank" rel="noopener">🚶 Ir a pé</a>` : ''}
+        <button type="button" class="btn-sec" onclick="marcarFeito(${atual.id}, true)">✓ Já fizemos</button>
+        <button type="button" class="btn-sec btn-nao" onclick="agSaltar(${atual.id})">✗ Saltar</button></div></div>`;
+  }
+
+  // ➜ A seguir (o cartão grande)
+  const nx = prox[0];
+  if (nx) {
+    const ps = posDe(nx);
+    const falta = minParis(nx) - a.min;
+    const d = ps && de ? metros(de.p, ps.p) : null;
+    const ape = d != null && d > 80 ? minutosAPe(d) : null;
+    let sair = '';
+    if (nx.tipo === 'reserva') sair = '<div class="ag-sair">📲 É na app oficial da Disney (no telemóvel).</div>';
+    else if (ape != null) {
+      const s = minParis(nx) - ape - 3;          // 3 min de folga
+      const desde = `<small>${distTxt(d)} desde ${de.eu ? 'onde estão' : esc(de.txt)}</small>`;
+      sair = s - a.min <= 0
+        ? `<div class="ag-sair ja">🚶 Saiam já · ${ape} min a pé${desde}</div>`
+        : s - a.min <= 90
+          ? `<div class="ag-sair">🚶 Saiam às <b>${minHm(s)}</b> · ${ape} min a pé${desde}</div>`
+          : `<div class="ag-sair">🚶 ${ape} min a pé${desde}</div>`;
+    } else if (ps && d != null) sair = `<div class="ag-sair">📍 ${de.eu ? 'Estão mesmo ao lado' : 'É ali ao lado'}</div>`;
+    const pills = pillsVivo(nx, true).filter((p) => !p.includes('pill lem'));
+    html += `<div class="card ag-prox t-${esc(nx.tipo)}"><small class="ag-et">${atual ? 'A seguir' : 'Próximo'} · ${faltaTxt(falta)}</small>
+      <div class="ag-linha1"><span class="ag-hora">${h0(hhmm(nx.hora))}${ps ? '<i class="ag-pn">1</i>' : ''}</span>
+        <div class="ag-tit" onclick="verItem(${nx.id})">${(TIPOS[nx.tipo] || TIPOS.outro)[0]} <b>${esc(nx.titulo)}</b>${favDe(nx.entidade_id) && !nx.titulo.includes(favDe(nx.entidade_id)) ? ' ' + favDe(nx.entidade_id) : ''}
+        ${ondeAg(nx, ps, pqAgora) ? `<small>📍 ${esc(ondeAg(nx, ps, pqAgora))}</small>` : ''}</div></div>
+      ${sair}${horariosItem(nx, true)}${pills.length ? `<div class="pills">${pills.join('')}</div>` : ''}
+      ${nx.nota ? `<p class="ag-nota">${esc(nx.nota)}</p>` : ''}
+      <div class="ag-bts">${ps ? `<a class="btn-gmaps grande" href="${gmapsAPe(ps.p)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a>` : ''}
+        <button type="button" class="btn-sec" onclick="verItem(${nx.id})">Detalhes</button>
+        <button type="button" class="btn-sec" onclick="marcarFeito(${nx.id}, true)">✓ Já fizemos</button>
+        <button type="button" class="btn-sec btn-nao" onclick="agSaltar(${nx.id})">✗ Saltar</button></div></div>`;
+  } else {
+    // Acabou o dia: o caminho para o hotel e o que há amanhã.
+    const amanha = DIAS.find((x) => x > a.data);
+    const pa = amanha ? PLANO.find((i) => i.dia === amanha && i.hora && !i.nao_feito) : null;
+    html += `<div class="card ag-prox ag-fim"><small class="ag-et">${atual ? 'Depois disto' : 'Por hoje'}</small>
+      <div class="ag-tit">🏨 <b>Voltar ao Hotel Cheyenne</b></div>
+      ${de ? `<div class="ag-sair">🚶 ~${minutosAPe(metros(de.p, HOTEL_POS))} min a pé desde ${esc(de.txt)}</div>` : ''}
+      ${pa ? `<p class="ag-nota">Amanhã: <b>${h0(hhmm(pa.hora))}</b> ${esc(pa.titulo)}</p>` : ''}
+      <div class="ag-bts"><a class="btn-gmaps grande" href="${gmapsAPe(HOTEL_POS)}" target="_blank" rel="noopener">🚶 Ir a pé para o hotel</a></div></div>`;
+  }
+
+  // O mapa do percurso
+  html += '<div id="ag-slot" class="mapa-slot"></div>';
+
+  // ⋯ Depois (a linha de metro)
+  const resto = prox.slice(1);
+  if (resto.length) {
+    html += '<h3 class="ag-sec">Depois</h3><div class="ag-metro">';
+    let pAnt = nx ? posDe(nx) : null, pqAnt = nx ? nx.parque : pqAgora;
+    resto.forEach((it, k) => {
+      const ps = posDe(it);
+      if (ps && pAnt) {
+        const d = metros(pAnt.p, ps.p);
+        if (d > 80) html += `<div class="ag-perna">🚶 ${minutosAPe(d)} min</div>`;
+      }
+      if (ps) pAnt = ps;
+      const onde = ondeAg(it, ps, pqAnt);
+      if (it.parque) pqAnt = it.parque;
+      const pill = pillsVivo(it, true).filter((p) => !p.includes('pill lem'))[0] || '';
+      html += `<button type="button" class="ag-par t-${esc(it.tipo)}" onclick="verItem(${it.id})">
+        <span class="ag-ph">${h0(hhmm(it.hora))}</span><span class="ag-pn">${k + 2}</span>
+        <span class="ag-pt"><b>${(TIPOS[it.tipo] || TIPOS.outro)[0]} ${esc(it.titulo)}</b>${onde ? `<small>📍 ${esc(onde)}</small>` : ''}${pill}</span></button>`;
+    });
+    html += '</div>';
+  }
+  if (semHora.length) {
+    html += `<h3 class="ag-sec">Se der tempo</h3><div class="chips ag-sem">${semHora.map((i) =>
+      `<button type="button" class="chip" onclick="verItem(${i.id})">${(TIPOS[i.tipo] || TIPOS.outro)[0]} ${esc(i.titulo)}</button>`).join('')}</div>`;
+  }
+  html += `<div class="ag-fundo"><button type="button" class="btn-sec" onclick="mudarVista('agenda')">🗓️ Ver o dia todo</button>
+    <button type="button" class="btn-sec" onclick="abrirIA(null)">✨ Mudar o resto do dia</button></div>`;
+  html += `<p class="rodape">${LIVE.at ? `Filas ${haQuanto(LIVE.at)}` : ''}${eu && AG.at ? ` · 📍 ${haQuanto(AG.at)}` : ''}</p>`;
+  $('s-dia').innerHTML = html;
+
+  // As paragens no mapa: ▶ o que decorre, 1 o próximo, 2, 3… (os números são
+  // os da lista). O caminho de agora (cheio, azul) vai de onde estão — ou do
+  // sítio do que está a decorrer — até ao destino; o resto, tracejado.
+  const paragens = [];
+  if (pAtual) paragens.push({ it: atual, p: pAtual.p, rot: '▶', cls: 'atual' });
+  prox.forEach((it, k) => { const ps = posDe(it); if (ps) paragens.push({ it, p: ps.p, rot: String(k + 1), cls: k === 0 ? 'prox' : '' }); });
+  const alvo = longeDoAtual ? pAtual.p : nx && posDe(nx) ? posDe(nx).p : (!nx ? HOTEL_POS : null);
+  const ini = eu || (pAtual ? pAtual.p : antes ? posDe(antes).p : null);
+  if (!nx) paragens.push({ it: null, p: HOTEL_POS, rot: '🏨', cls: 'hotel' });
+  AG.ini = ini; AG.alvo = alvo; AG.paragens = paragens;
+  montarAgMapa(paragens);
+  agGeoAuto();
+}
+
+// Saltar: fica riscado no plano ("não fizemos"); desfaz-se na folha do item.
+async function agSaltar(id) {
+  const it = PLANO.find((x) => x.id === id);
+  if (!it) return;
+  if (!confirm(`Saltar «${it.titulo}»?\n\nFica riscado no plano (dá para voltar atrás no item).`)) return;
+  if (await gravarNaoFeito(id)) toast('Saltado ✓');
+}
+
+async function montarAgMapa(paragens) {
+  try { await garantirLeaflet(); } catch (e) {
+    const sl = $('ag-slot');
+    if (sl) sl.innerHTML = '<div class="vazio">O mapa precisa de rede da primeira vez que abre.</div>';
+    return;
+  }
+  const slot = $('ag-slot');
+  if (!slot) return;
+  if (!AG.w) {
+    AG.w = document.createElement('div');
+    AG.w.className = 'mapa-w';
+    AG.w.innerHTML = '<div class="mapa ag-mapa"></div><div class="mapa-bts">'
+      + '<button type="button" aria-label="Ver o percurso" onclick="agEnquadrar()">⤢</button>'
+      + '<button type="button" aria-label="Onde estou" class="geo" onclick="agOndeEstou()">📍</button></div>';
+  }
+  slot.appendChild(AG.w);
+  if (!AG.map) {
+    AG.map = L.map(AG.w.firstChild, { zoomControl: false, minZoom: 14, maxBounds: [[48.845, 2.735], [48.895, 2.83]] });
+    camadaMosaicos({ attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(AG.map);
+    AG.map.attributionControl.setPrefix(false);
+    AG.camada = L.layerGroup().addTo(AG.map);
+    AG.map.fitBounds(RESORT);
+  } else AG.map.invalidateSize();
+  agDesenhar(paragens);
+}
+
+function agDesenhar(paragens) {
+  if (!AG.map) return;
+  // Paragens no mesmo sítio (a menos de 25 m) num marcador só: "4·5".
+  const grupos = [];
+  for (const s of paragens) {
+    const g = grupos.find((x) => metros(x.p, s.p) < 25);
+    if (g) { g.rot.push(s.rot); g.ids.push(s.it?.id); if (s.cls) g.cls = g.cls || s.cls; } else grupos.push({ p: s.p, rot: [s.rot], ids: [s.it?.id], cls: s.cls, tipo: s.it?.tipo || 'hotel' });
+  }
+  const assin = JSON.stringify([grupos.map((g) => [g.p, g.rot, g.cls, g.tipo]), AG.alvo, AG.ini && !agPerto() ? AG.ini : null]);
+  if (assin !== AG.assin) {
+    AG.assin = assin;
+    AG.camada.clearLayers(); AG.linhaEu = null;
+    // O resto do percurso, tracejado, pela ordem das paragens.
+    const cadeia = paragens.map((s) => s.p);
+    if (cadeia.length > 1) {
+      L.polyline(cadeia, { color: '#3b2d6e', weight: 4, opacity: .55, dashArray: '2 10', lineCap: 'round', interactive: false }).addTo(AG.camada);
+    }
+    for (const g of grupos) {
+      const mk = L.marker(g.p, {
+        icon: L.divIcon({ className: 'mk-w', html: `<div class="mk ag t-${esc(g.tipo)}${g.cls ? ' ' + g.cls : ''}">${g.rot.join('·')}</div>`, iconSize: [0, 0] }),
+        zIndexOffset: g.cls === 'prox' ? 1000 : g.cls === 'atual' ? 900 : 0, keyboard: false,
+      }).addTo(AG.camada);
+      const id = g.ids.find((x) => x != null);
+      if (id != null) mk.on('click', () => verItem(id));
+    }
+  }
+  agLinhaEu();
+  // Enquadra quando o destino muda (não a cada passo: podem ter mexido no mapa).
+  const enq = JSON.stringify([AG.alvo, paragens.slice(0, 3).map((s) => s.p), !!agPerto()]);
+  if (enq !== AG.enq) { AG.enq = enq; agEnquadrar(); }
+}
+// O caminho de agora: de onde estão (ou de onde vêm) até ao destino, a cheio.
+function agLinhaEu() {
+  if (!AG.map) return;
+  const ini = agPerto() || AG.ini;
+  if (!ini || !AG.alvo || metros(ini, AG.alvo) < 30) { if (AG.linhaEu) { AG.linhaEu.remove(); AG.linhaEu = null; } return; }
+  if (!AG.linhaEu) AG.linhaEu = L.polyline([ini, AG.alvo], { color: '#2f7cf6', weight: 6, opacity: .85, lineCap: 'round', interactive: false }).addTo(AG.camada);
+  else AG.linhaEu.setLatLngs([ini, AG.alvo]);
+}
+function agEnquadrar() {
+  if (!AG.map) return;
+  // de onde estão ao destino, e as paragens seguintes (para se ver o que vem)
+  const pts = [agPerto() || AG.ini, AG.alvo, ...(AG.paragens || []).slice(0, 3).map((s) => s.p)].filter(Boolean);
+  const b = L.latLngBounds(pts);
+  if (pts.length >= 2 && b.isValid()) AG.map.fitBounds(b, { paddingTopLeft: [40, 44], paddingBottomRight: [64, 40], maxZoom: 18 });
+  else if (pts.length === 1) AG.map.setView(pts[0], 17);
+  else AG.map.fitBounds(RESORT);
+}
+function agOndeEstou() {
+  if (AG.pos && AG.map) AG.map.setView(AG.pos, Math.max(AG.map.getZoom(), 17));
+  agGeoIniciar(true);
+}
+
+// O GPS desta vista: liga sozinho se já deram autorização (senão, no botão),
+// e só enquanto a vista está à frente. Partilha a posição com o Ao vivo e a IA.
+async function agGeoAuto() {
+  if (AG.geo != null || !navigator.geolocation || Date.now() - (AG.erroEm || 0) < 60000) return;
+  if (AG.perm === null) {
+    try { const st = await navigator.permissions.query({ name: 'geolocation' }); AG.perm = st.state; st.onchange = () => { AG.perm = st.state; }; }
+    catch (e) { AG.perm = 'prompt'; }
+  }
+  if (AG.perm === 'granted' && TAB === 'dia' && VISTA === 'agora') agGeoIniciar(false);
+}
+function agGeoIniciar(manual) {
+  if (!navigator.geolocation) { if (manual) toast('Este telemóvel não dá a localização.', 1); return; }
+  if (AG.geo != null) return;
+  AG.w?.querySelector('.geo')?.classList.add('on');
+  AG.geo = navigator.geolocation.watchPosition((p) => {
+    AG.perm = 'granted';
+    const primeira = !AG.pos;
+    AG.pos = [p.coords.latitude, p.coords.longitude]; AG.acc = Math.min(p.coords.accuracy || 30, 300); AG.at = Date.now();
+    VGEO.pos = AG.pos; VGEO.at = AG.at; VGEO.perm = 'granted';
+    if (AG.map) {
+      if (!AG.eu) {
+        AG.euCirc = L.circle(AG.pos, { radius: AG.acc, stroke: false, fillColor: '#2f7cf6', fillOpacity: .15, interactive: false }).addTo(AG.map);
+        AG.eu = L.circleMarker(AG.pos, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f7cf6', fillOpacity: 1, interactive: false }).addTo(AG.map);
+      } else { AG.eu.setLatLng(AG.pos); AG.euCirc.setLatLng(AG.pos).setRadius(AG.acc); }
+      agLinhaEu();
+    }
+    if (primeira && !agPerto()) toast('Ainda estão longe da Disneyland 🙂');
+    // Os minutos a pé mudam com eles: redesenha quando andaram uns 25 m.
+    if (primeira || !AG.desenhadoEm || metros(AG.desenhadoEm, AG.pos) > 25) {
+      AG.desenhadoEm = AG.pos;
+      if (TAB === 'dia' && VISTA === 'agora' && $('folha').hidden) renderDia();
+    }
+  }, (err) => {
+    agGeoParar();
+    AG.erroEm = Date.now();
+    if (err.code === 1) AG.perm = 'denied';
+    if (manual) toast(err.code === 1 ? 'Sem autorização para a localização (Definições › Privacidade › Localização › Safari).' : 'Não consegui a localização.', 1);
+    if (TAB === 'dia' && VISTA === 'agora' && $('folha').hidden) renderDia();
+  }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+}
+function agGeoParar() {
+  if (AG.geo != null && navigator.geolocation) navigator.geolocation.clearWatch(AG.geo);
+  AG.geo = null;
+  AG.w?.querySelector('.geo')?.classList.remove('on');
+}
+
 /* ── ECRÃ AO VIVO ────────────────────────────────────────────────────── */
-const ESTADO_ORD = { OPERATING: 0, DOWN: 1, CLOSED: 2, REFURBISHMENT: 3 };
+const ESTADO_ORD ={ OPERATING: 0, DOWN: 1, CLOSED: 2, REFURBISHMENT: 3 };
 const favDe = (id) => (FROZEN.has(id) ? '❄️' : PRINCESAS.has(id) ? '👑' : '');
 // Os minutos a pé contam-se de onde estão (GPS, se já deixaram e estão no
 // resort) ou, senão, da entrada do parque aberto. Como no mapa: 1,3 × a
@@ -1897,6 +2217,7 @@ function iaAtalho(k, soMarcar) {
 async function iaPosicao(dia) {
   if (dia !== agoraEm(TZ).data) return null;
   if (GEO.pos) return GEO.pos;
+  if (agPerto()) return AG.pos;
   try {
     const st = await navigator.permissions?.query({ name: 'geolocation' });
     if (!st || st.state !== 'granted') return null;
@@ -1974,6 +2295,34 @@ function iaPropostaHtml(p, i) {
     ${p.motivo ? `<p class="ia-motivo">${esc(p.motivo)}</p>` : ''}
     <div class="ia-prop-bts">${bts}</div></div>`;
 }
+// Como fica o dia com as propostas por decidir (só a ver, nada se grava):
+// a lista do que vem, por ordem, e em cada linha o que muda. Hoje, só daqui
+// para a frente (e o que a IA mexeu).
+function iaComoFicaHtml(r) {
+  const ps = r.propostas || [];
+  const a = agoraEm(TZ), hoje = r.dia === a.data;
+  const L0 = PLANO.filter((i) => i.dia === r.dia).map((it) => ({ it, hora: hhmm(it.hora), titulo: it.titulo, tipo: it.tipo, fuso: it.fuso, m: '' }));
+  ps.forEach((p, i) => {
+    if (IA.estado[i] === 'nao' || IA.estado[i] === 'ok') return;   // ignorada, ou já está no plano
+    if (p.acao === 'adicionar') { L0.push({ it: null, hora: p.hora, titulo: p.titulo, tipo: p.tipo || 'outro', fuso: TZ, m: 'novo' }); return; }
+    const l = L0.find((x) => x.it && x.it.id === p.item_id);
+    if (!l) return;
+    if (p.acao === 'remover') { l.m = 'sai'; return; }
+    if (p.hora && p.hora !== l.hora) { l.antes = l.hora; l.hora = p.hora; l.m = 'hora'; }
+    if (p.acao === 'trocar' && p.titulo && p.titulo !== l.titulo) { l.era = l.titulo; l.titulo = p.titulo; l.tipo = p.tipo || l.tipo; l.m = 'troca'; }
+  });
+  const minL = (l) => (l.hora ? hm2min(l.hora) + (l.fuso === 'Europe/Lisbon' ? 60 : 0) : 9999);
+  const ver = L0.filter((l) => l.m || (!(l.it && l.it.nao_feito) && (!hoje || !l.it || ePorFazer(l.it, a) || !l.hora)))
+    .sort((x, y) => minL(x) - minL(y));
+  if (!ver.length) return '';
+  return `<div class="cf"><div class="cf-tit">${hoje ? 'O resto do dia fica assim' : `${esc(diaCurto(r.dia))} fica assim`}</div>` + ver.map((l) => {
+    const ic = (TIPOS[l.tipo] || TIPOS.outro)[0];
+    const tag = { novo: '<em class="cf-tag novo">novo</em>', sai: '<em class="cf-tag sai">sai</em>',
+      hora: `<em class="cf-tag hora">era ${h0(l.antes || '—')}</em>`, troca: `<em class="cf-tag hora">em vez de ${esc(l.era)}</em>` }[l.m] || '';
+    return `<div class="cf-l${l.m ? ' cf-' + l.m : ''}"><span class="cf-h">${l.hora ? h0(l.hora) : '—'}</span>`
+      + `<span class="cf-t">${ic} ${esc(l.titulo)}${l.m === 'troca' && l.antes ? ` <em class="cf-tag hora">era ${h0(l.antes)}</em>` : ''}</span>${tag}</div>`;
+  }).join('') + '</div>';
+}
 function iaResultadoHtml() {
   const r = IA.res;
   if (!r) return '';
@@ -1981,10 +2330,19 @@ function iaResultadoHtml() {
   let h = r.resumo ? `<div class="ia-resumo">${esc(r.resumo)}</div>` : '';
   if (r.avisos && r.avisos.length) h += `<ul class="ia-avisos">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`;
   const ps = r.propostas || [];
-  if (!ps.length) h += '<p class="mu pequeno">Sem mudanças propostas.</p>';
-  h += ps.map(iaPropostaHtml).join('');
   const porDecidir = ps.filter((_, i) => !IA.estado[i]).length;
-  if (porDecidir > 1) h += `<div class="botoes"><button type="button" class="btn-pri" onclick="iaAceitarTodas()">Aceitar todas (${porDecidir})</button></div>`;
+  const aceites = ps.filter((_, i) => IA.estado[i] === 'ok').length;
+  if (!ps.length) h += '<p class="mu pequeno">A IA acha que o plano está bem assim: não há nada a mudar.</p>';
+  else if (porDecidir) {
+    // O dia como fica, e UM botão. As mudanças uma a uma ficam por baixo, fechadas.
+    h += iaComoFicaHtml(r);
+    h += `<div class="botoes cf-bts"><button type="button" class="btn-sec" onclick="fecharFolha()">Deixar como está</button>`
+      + `<button type="button" class="btn-pri" onclick="iaAceitarTodas(true)">✓ Usar este plano</button></div>`;
+    h += `<details class="ia-uma"><summary>Escolher só algumas mudanças (${porDecidir})</summary>${ps.map(iaPropostaHtml).join('')}</details>`;
+  } else {
+    h += `<div class="cf-ok">${aceites ? `✓ Plano atualizado (${aceites} mudança${aceites > 1 ? 's' : ''}).` : 'Nada mudou no plano.'}</div>`
+      + `<div class="botoes"><button type="button" class="btn-pri" onclick="fecharFolha()">Fechar</button></div>`;
+  }
   const info = [r.modelo, custoTxt(r.custo_eur), r.ms ? (r.ms / 1000).toFixed(1).replace('.', ',') + ' s' : '']
     .filter(Boolean).join(' · ');
   return h + `<p class="rodape">${esc(info)}</p>`;
@@ -2045,16 +2403,17 @@ async function iaAceitar(i, emLote) {
     return false;
   } finally { iaRepintar(); }
 }
-async function iaAceitarTodas() {
+async function iaAceitarTodas(fechar) {
   const ps = (IA.res && IA.res.propostas) || [];
-  let n = 0;
+  let n = 0, falhou = false;
   for (let i = 0; i < ps.length; i++) {
     if (IA.estado[i]) continue;
-    if (!(await iaAceitar(i, true))) break;
+    if (!(await iaAceitar(i, true))) { falhou = true; break; }
     n++;
   }
   DIA = IA.res.dia; renderAtual();
-  if (n) toast(`✓ ${n} mudança${n > 1 ? 's' : ''} no plano`);
+  if (n) toast(`✓ Plano atualizado (${n} mudança${n > 1 ? 's' : ''})`);
+  if (fechar && !falhou) fecharFolha();      // e vê-se logo o plano como ficou
 }
 
 /* ── ONDE ENCAIXAR (IA) ──────────────────────────────────────────────────
@@ -2333,7 +2692,7 @@ function arrancarApp() {
     if (document.visibilityState === 'visible') carregarTudo(false);
   }, 60000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') atualizarTudo(false); else pararGeo();
+    if (document.visibilityState === 'visible') atualizarTudo(false); else { pararGeo(); agGeoParar(); }
   });
   window.addEventListener('online', () => atualizarTudo(false));
   window.addEventListener('hashchange', () => irParaHash());

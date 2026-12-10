@@ -2,7 +2,7 @@
 //
 // REGRA: se mexeres em app.js, style.css ou index.html, SOBE o CACHE_NAME e,
 // no mesmo commit, o APP_BUILD do app.js e o data-build do <body>.
-const CACHE_NAME = 'disneyland-v12';
+const CACHE_NAME = 'disneyland-v13';
 // Os mosaicos do mapa (OpenStreetMap) que já se viram: numa cache à parte,
 // que passa de versão para versão, para o mapa abrir sem rede no parque.
 const CACHE_MAPA = 'disneyland-mapa';
