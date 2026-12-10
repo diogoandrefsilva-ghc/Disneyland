@@ -98,7 +98,13 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
 service role, ou "Verificar agora" na app), `teste` (push só para quem pede).
 Compara com o que viu da última vez e avisa: horário de parque mudou;
 atração do plano parada ≥10 min (só se o item ainda está por fazer) e quando
-volta; em obras; sessões de um espetáculo do plano mudaram ou sumiram;
+volta — **fechada desde antes de o parque abrir hoje não é uma paragem, ainda
+não abriu**: só avisa ("ainda não abriu", e "já abriu" quando abrir) 10 min
+depois da hora a que ELA abre (o `/schedule` dela, lido uma vez por dia em
+`estado.horas_atr`; senão a abertura normal do parque, nunca o Extra Magic
+Time), e nunca depois da hora a que ela fecha (10/12/2026: o "it's a small
+world" e o Autopia "fechados desde as 22:05" às 8:10, no Extra Magic Time, uma
+hora antes de abrirem); em obras; sessões de um espetáculo do plano mudaram ou sumiram;
 chuva nas próximas 3 h; resumo às 7h e na véspera às 20:30; lembretes. Com
 cada resumo (uma vez), o aviso `acertar`: as horas do plano desse dia que não
 batem com o `/schedule` de cada atração/espetáculo (de manhã, só as que ainda

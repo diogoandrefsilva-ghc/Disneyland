@@ -13,7 +13,10 @@
 //                dos parques, temperatura, chuva, sessões dos espetáculos do plano;
 //   horario    — o horário de um parque mudou num dia da viagem;
 //   atracao    — uma atração do plano de HOJE parou/fechou há ≥10 min com o
-//                parque aberto, e quando volta; em obras (uma vez);
+//                parque aberto, e quando volta; em obras (uma vez). Fechada
+//                desde a véspera é "ainda não abriu": só avisa 10 min depois
+//                da hora a que ELA abre (não do Extra Magic Time), e nunca
+//                depois da hora a que ela fecha;
 //   espetaculo — as sessões de hoje de um espetáculo do plano mudaram ou
 //                desapareceram;
 //   chuva      — chuva nas próximas 3 horas (≥60% e ≥0,2 mm), no máximo uma
@@ -105,6 +108,9 @@ type Estado = {
   meteo_em?: string;
   acertar?: string[];
   esperas_em?: string;
+  // As horas de cada atração num dia (o /schedule dela), lidas só quando
+  // uma está fechada e é preciso saber se já devia ter aberto: "id|dia".
+  horas_atr?: Record<string, { a?: string; f?: string } | null>;
 };
 type Meteo = {
   hourly: { time: string[]; precipitation_probability: number[]; precipitation: number[]; temperature_2m: number[] };
@@ -112,10 +118,10 @@ type Meteo = {
 };
 
 // ── Horas ─────────────────────────────────────────────────────────────────
-function agoraEm(tz: string) {
+function agoraEm(tz: string, quando: Date = new Date()) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
     timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  }).formatToParts(quando).map((x) => [x.type, x.value]));
   const hm = `${p.hour}:${p.minute}`;
   return { data: `${p.year}-${p.month}-${p.day}`, hm, min: hm2min(hm) };
 }
@@ -271,7 +277,8 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
   const linhas = await rest<{ chave: string; valor: Estado }[]>("GET", "estado?chave=eq.vigia&select=chave,valor");
   const est: Estado = linhas[0]?.valor || {};
   const primeira = !est.iniciado;
-  est.horarios ||= {}; est.atr ||= {}; est.shows ||= {}; est.chuva_ult ||= {};
+  est.horarios ||= {}; est.atr ||= {}; est.shows ||= {}; est.chuva_ult ||= {}; est.horas_atr ||= {};
+  for (const k of Object.keys(est.horas_atr)) if (k.split("|")[1] < hoje) delete est.horas_atr[k];
 
   const plano = await rest<Item[]>("GET", "plano?select=*&order=dia,hora.nullslast,ordem");
   const avisos: Aviso[] = [];
@@ -316,6 +323,21 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
     if (!h || !h.abre || !h.fecha) return false;
     const ini = hm2min(h.emAbre || h.abre);
     return agora.min >= ini + 10 && agora.min < hm2min(h.fecha);
+  };
+  // As horas de hoje de uma atração (a que abre e a que fecha), do /schedule
+  // dela; uma vez por dia. Se a leitura falhar, não se guarda (tenta-se na
+  // volta seguinte) e quem chama usa as do parque.
+  const horasAtr = async (id: string) => {
+    const k = `${id}|${hoje}`;
+    if (k in est.horas_atr!) return est.horas_atr![k];
+    try {
+      const h = await lerHorasEntidade(id, hoje);
+      est.horas_atr![k] = h ? { a: h.a, f: h.f } : null;
+      return est.horas_atr![k];
+    } catch (e) {
+      erros.push("horas da atração: " + (e as Error).message);
+      return null;
+    }
   };
 
   // 2) Meteorologia — de 30 em 30 minutos.
@@ -371,17 +393,44 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
             titulo: `🚧 ${e.name} está em obras`,
             corpo: `Está no plano de ${diaNome(it.dia)}${it.hora ? " às " + h0(it.hora.slice(0, 5)) : ""}. Convém trocar por outra.` });
         } else if (aindaConta && (e.status === "DOWN" || e.status === "CLOSED") && parqueAberto(e.parkId)
-                   && a.avisado !== "parada" && Date.now() - Date.parse(a.desde) >= 10 * 60000) {
-          avisos.push({ tipo: "atracao", chave: `parada:${e.id}:${a.desde}`,
-            titulo: `⚠️ ${e.name} ${e.status === "DOWN" ? "está parada" : "está fechada"}`,
-            corpo: `${e.status === "DOWN" ? "Avaria temporária" : "Fechada"} desde as ${h0(hmEm(a.desde))}`
-              + `${it.hora ? ` — no plano às ${h0(it.hora.slice(0, 5))}` : ""}. Aviso quando voltar.` });
-          a.avisado = "parada";
-        } else if (e.status === "OPERATING" && a.avisado === "parada") {
+                   && !a.avisado && Date.now() - Date.parse(a.desde) >= 10 * 60000) {
+          // Fechada desde ANTES de o parque abrir hoje (a da véspera, à hora
+          // de fecho) não é uma paragem: ainda não abriu. No Extra Magic Time
+          // só abrem algumas, e o parque já conta como aberto (10/12/2026: o
+          // "it's a small world" e o Autopia "fechados desde as 22:05", às
+          // 8:10, uma hora antes de abrirem). Só se avisa 10 min depois da
+          // hora a que a atração abre (o /schedule dela; senão, a abertura
+          // normal do parque) — e nunca depois da hora a que ela fecha.
+          const p = PARQUES.find((x) => x.id === e.parkId)!;
+          const hp = hor(p.cod, hoje)!;
+          const d = agoraEm(TZ, new Date(a.desde));
+          const deNoite = d.data < hoje || d.min < hm2min(hp.emAbre || hp.abre);
+          const ha = await horasAtr(e.id);
+          // (Um fecho à meia-noite, "00:00", ou antes da abertura não serve.)
+          const fecha = ha?.f && ha.f > (ha.a || "") ? ha.f : hp.fecha!;
+          const abre = ha?.a || hp.abre!;
+          const noPlano = it.hora ? ` — no plano às ${h0(it.hora.slice(0, 5))}` : "";
+          if (agora.min >= hm2min(fecha)) {
+            // Já passou a hora de fecho dela: é o fecho normal do dia.
+          } else if (deNoite) {
+            if (agora.min >= hm2min(abre) + 10) {
+              avisos.push({ tipo: "atracao", chave: `naoabriu:${e.id}:${hoje}`,
+                titulo: `⚠️ ${e.name} ainda não abriu`,
+                corpo: `Devia ter aberto às ${h0(abre)}${noPlano}. Aviso quando abrir.` });
+              a.avisado = "naoabriu";
+            }
+          } else {
+            avisos.push({ tipo: "atracao", chave: `parada:${e.id}:${a.desde}`,
+              titulo: `⚠️ ${e.name} ${e.status === "DOWN" ? "está parada" : "está fechada"}`,
+              corpo: `${e.status === "DOWN" ? "Avaria temporária" : "Fechada"} desde as ${h0(hmEm(a.desde))}`
+                + `${noPlano}. Aviso quando voltar.` });
+            a.avisado = "parada";
+          }
+        } else if (e.status === "OPERATING" && (a.avisado === "parada" || a.avisado === "naoabriu")) {
           const w = e.queue?.STANDBY?.waitTime;
           avisos.push({ tipo: "atracao", chave: `voltou:${e.id}:${a.desde}`,
-            titulo: `✅ ${e.name} voltou a funcionar`,
-            corpo: w != null ? `Espera agora: ${w} min.` : "Já está a funcionar outra vez." });
+            titulo: a.avisado === "naoabriu" ? `✅ ${e.name} já abriu` : `✅ ${e.name} voltou a funcionar`,
+            corpo: w != null ? `Espera agora: ${w} min.` : "Já está a funcionar." });
           a.avisado = null;
         }
       } else if (e.entityType === "SHOW" && it.dia === hoje && it.tipo === "espetaculo") {
