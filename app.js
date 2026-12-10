@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 13;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 14;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -48,7 +48,7 @@ const SITIOS = {
   'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87345, 2.77605, 'Castle Stage, atrás do castelo'],
   '00e5085b-f054-4d69-ade7-b38aa0fd1baa': [48.87406, 2.77810, 'Videopolis (Discoveryland)'],
   '000d0808-5322-4e37-81b4-1ede6118007e': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
-  '7d0660a9-cc08-45c0-9ab7-2699f5369771': [48.87240, 2.77700, 'Em frente ao castelo (Central Plaza)'],   // Disney Tales of Magic: vê-se daqui
+  '7d0660a9-cc08-45c0-9ab7-2699f5369771': [48.87240, 2.77700, 'Central Plaza (em frente ao castelo)'],   // Disney Tales of Magic: vê-se daqui
   'c33ca364-5b9b-45f9-813e-8d0f820fdd18': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
   'fd48752c-80dc-4993-aff2-3d6ea33593e4': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
   'c122d2e4-7fb7-4360-bb73-f0dc37a38179': [48.86470, 2.77440, 'Arendelle Bay (World of Frozen)'],
@@ -1088,6 +1088,7 @@ function mapaOndeEstou() {
   MAPA_W?.querySelector('.geo')?.classList.add('on');
   GEO.id = navigator.geolocation.watchPosition((p) => {
     GEO.pos = [p.coords.latitude, p.coords.longitude];
+    rastoJuntar(GEO.pos, p.coords.accuracy);
     if (!MAPA) return;
     const acc = Math.min(p.coords.accuracy || 30, 300);
     if (!GEO.mk) {
@@ -1185,6 +1186,8 @@ function renderAgora(html) {
       : AG.geo != null ? '<p class="ag-gps mu">📍 A procurar onde estão…</p>'
       : `<button type="button" class="ag-gps-bt" onclick="agGeoIniciar(true)">📍 Mostrar onde estou no mapa</button>`;
   }
+
+  html += rastoCartao();
 
   // ▶ A decorrer
   if (atual) {
@@ -1390,6 +1393,7 @@ function agGeoIniciar(manual) {
     AG.perm = 'granted';
     const primeira = !AG.pos;
     AG.pos = [p.coords.latitude, p.coords.longitude]; AG.acc = Math.min(p.coords.accuracy || 30, 300); AG.at = Date.now();
+    rastoJuntar(AG.pos, p.coords.accuracy);
     VGEO.pos = AG.pos; VGEO.at = AG.at; VGEO.perm = 'granted';
     if (AG.map) {
       if (!AG.eu) {
@@ -1418,6 +1422,195 @@ function agGeoParar() {
   AG.w?.querySelector('.geo')?.classList.remove('on');
 }
 
+/* ── POR ONDE PASSARAM (o rasto) ─────────────────────────────────────────
+   Uma web app no iPhone só sabe onde está com a app aberta à frente (não há
+   GPS em segundo plano). Cada posição que a app já tem (o ponto azul do
+   Agora e do mapa) e uma a cada ~2,5 min com a app aberta (se a localização
+   já está autorizada) ficam num rasto, SÓ NESTE TELEMÓVEL (`dl_rasto`, dias
+   da viagem). Cruzando o rasto com os sítios e as horas, a app PERGUNTA —
+   nunca marca sozinha — no topo do Agora, uma pergunta de cada vez:
+   - espetáculo com sessão quando estavam ao pé dele: "Viram …?";
+   - atração ao pé da qual estiveram ≥ 5 min (2+ posições): "Andaram no …?";
+   - item do plano que "passou" mas à hora dele estavam longe: "Fizeram …?".
+   "Sim" grava no plano (o item fica feito à hora certa, ou junta-se um já
+   feito); "não fizemos" risca-o; a resposta fica em `dl_rasto_resp`. */
+let RASTO = lsGet('dl_rasto', []);              // [{ t, p: [lat, lng], a }]
+let RASTO_RESP = lsGet('dl_rasto_resp', {});    // chave da pergunta → sim | nao | x
+let RASTO_Q = [];                               // as perguntas mostradas agora
+const RASTO_RAIO_ATR = 45;                      // metros até à atração (o sítio da api é o meio dela)
+function rastoJuntar(pos, acc) {
+  if (!pos || !DIAS.includes(agoraEm(TZ).data) || (acc || 0) > 80 || metros(pos, RESORT_C) > 3000) return;
+  const t = Date.now(), u = RASTO[RASTO.length - 1];
+  if (u && (t - u.t < 20000 || (t - u.t < 150000 && metros(u.p, pos) < 25))) return;
+  RASTO.push({ t, p: [+pos[0].toFixed(5), +pos[1].toFixed(5)], a: Math.round(acc || 0) });
+  const desde = t - 5 * 86400000;
+  if (RASTO.length > 4000 || RASTO[0].t < desde) RASTO = RASTO.filter((x) => x.t >= desde).slice(-4000);
+  lsSet('dl_rasto', RASTO);
+}
+// Uma posição de vez em quando, com a app aberta (só se já deixaram).
+let _rastoPedir = false;
+async function rastoAmostra() {
+  if (_rastoPedir || !navigator.geolocation || !DIAS.includes(agoraEm(TZ).data)) return;
+  if (AG.geo != null || GEO.id != null) return;          // já há um GPS ligado, que junta sozinho
+  const u = RASTO[RASTO.length - 1];
+  if (u && Date.now() - u.t < 150000) return;
+  try { const st = await navigator.permissions.query({ name: 'geolocation' }); if (st.state !== 'granted') return; } catch (e) { return; }
+  _rastoPedir = true;
+  navigator.geolocation.getCurrentPosition((p) => {
+    _rastoPedir = false;
+    rastoJuntar([p.coords.latitude, p.coords.longitude], p.coords.accuracy);
+    if (TAB === 'dia' && VISTA === 'agora' && $('folha').hidden) renderDia();
+  }, () => { _rastoPedir = false; }, { enableHighAccuracy: true, maximumAge: 60000, timeout: 20000 });
+}
+const minDeTs = (t) => hm2min(hmLocal(new Date(t).toISOString(), TZ));
+// Dezembro: Paris está em UTC+1.
+const isoParis = (dia, hm) => new Date(`${dia}T${hhmm(hm)}:00+01:00`).toISOString();
+function rastoHoje(hoje) {
+  return RASTO.filter((x) => dataEmParis(new Date(x.t).toISOString()) === hoje).map((x) => ({ m: minDeTs(x.t), p: x.p }));
+}
+// A atração (ou espetáculo) mais perto de um ponto, até `raio` metros.
+function entPerto(p, raio, tipo) {
+  let melhor = null, dm = raio;
+  for (const e of ENT.values()) {
+    if ((tipo && e.entityType !== tipo) || !['ATTRACTION', 'SHOW'].includes(e.entityType) || /^Reserved/i.test(e.name)) continue;
+    const q = posEnt(e.id);
+    if (!q) continue;
+    const d = metros(p, q);
+    if (d <= dm) { dm = d; melhor = e; }
+  }
+  return melhor;
+}
+
+// O nome do sítio onde estavam: o palco ou a zona (SITIOS), senão a atração.
+function sitioPerto(p) {
+  const e = entPerto(p, 150);
+  return e ? (SITIOS[e.id] ? SITIOS[e.id][2] : `«${e.name}»`) : '';
+}
+function perguntasRasto() {
+  const a = agoraEm(TZ), hoje = a.data;
+  if (!DIAS.includes(hoje)) return [];
+  const R = rastoHoje(hoje);
+  if (!R.length) return [];
+  const out = [];
+  const doPlano = (eid) => PLANO.filter((i) => i.dia === hoje && i.entidade_id === eid && i.tipo !== 'reserva');
+  const feitoPerto = (its, m, d) => its.some((i) => i.feito && i.feito_em && Math.abs(minDeTs(Date.parse(i.feito_em)) - m) <= d);
+
+  // 1) Espetáculos: estavam ao pé dele à hora de uma sessão.
+  for (const e of ENT.values()) {
+    if (e.entityType !== 'SHOW' || /^Reserved/i.test(e.name)) continue;
+    const q = posEnt(e.id);
+    if (!q) continue;
+    const raio = SITIOS[e.id] ? 110 : 70;
+    let ses = sessoesHoje(e);
+    if (!ses.length) ses = HORAS.m[e.id]?.[hoje]?.s || [];
+    for (const hm of ses) {
+      const ms = hm2min(hm);
+      if (ms > a.min - 10) continue;                         // só depois de ter começado
+      const k = `s|${e.id}|${hoje}|${hm}`;
+      if (RASTO_RESP[k] || !R.some((x) => x.m >= ms - 10 && x.m <= ms + 25 && metros(x.p, q) <= raio)) continue;
+      const its = doPlano(e.id);
+      if (feitoPerto(its, ms, 20)) continue;                 // já está marcado
+      if (its.some((i) => !i.nao_feito && !i.feito && i.hora && Math.abs(hm2min(i.hora) - ms) <= 15)) continue;   // o plano já o diz
+      out.push({ k, m: ms, eid: e.id, hm, tipo: 'show',
+        txt: `Às ${h0(hm)} estavam perto ${SITIOS[e.id] ? 'de ' + esc(SITIOS[e.id][2]) : 'do palco'}.`, perg: `Viram «${esc(e.name)}»?`,
+        sim: '✓ Vimos', nao: 'Não vimos' });
+    }
+  }
+
+  // 2) Atrações: 2+ posições seguidas ao pé dela, ≥ 5 min entre a 1.ª e a última.
+  const voltas = [];
+  let v = null;
+  for (const x of R) {
+    const e = entPerto(x.p, RASTO_RAIO_ATR, 'ATTRACTION');
+    if (e && v && v.eid === e.id && x.m - v.fim <= 20) { v.fim = x.m; v.n++; continue; }
+    if (v) voltas.push(v);
+    v = e ? { eid: e.id, ini: x.m, fim: x.m, n: 1 } : null;
+  }
+  const ultimaAinda = v;                                     // ainda lá: espera que saiam
+  if (v) voltas.push(v);
+  for (const w of voltas) {
+    if (w.n < 2 || w.fim - w.ini < 5 || (w === ultimaAinda && a.min - w.fim < 5)) continue;
+    const k = `a|${w.eid}|${hoje}|${w.ini}`;
+    if (RASTO_RESP[k]) continue;
+    const e = ENT.get(w.eid), its = doPlano(w.eid);
+    if (!e || feitoPerto(its, w.fim, 60)) continue;
+    // o plano já o tinha a essa hora (e conta como feito): nada a perguntar
+    if (its.some((i) => !i.nao_feito && !i.feito && i.hora && minParis(i) >= w.ini - 30 && minParis(i) <= w.fim + 15)) continue;
+    out.push({ k, m: w.ini, eid: w.eid, hm: minHm(w.ini).padStart(5, '0'), tipo: 'atr',
+      txt: `Entre as ${minHm(w.ini)} e as ${minHm(w.fim)} estiveram perto de «${esc(e.name)}».`, perg: 'Andaram?',
+      sim: '✓ Andámos', nao: 'Não' });
+  }
+
+  // 3) O plano: um item que "passou" (conta como feito) mas, à hora dele, estavam longe.
+  for (const it of PLANO) {
+    if (it.dia !== hoje || it.feito || it.nao_feito || !it.hora || !LIGAVEL.has(it.tipo) || estadoHora(it, a) !== 'passou') continue;
+    const ps = posDe(it);
+    if (!ps) continue;
+    const k = `p|${it.id}|${hhmm(it.hora)}`;
+    if (RASTO_RESP[k]) continue;
+    const ini = minParis(it), fim = fimParis(it);
+    const dentro = R.filter((x) => x.m >= ini - 5 && x.m <= fim + 5);
+    if (!dentro.length || dentro.some((x) => metros(x.p, ps.p) <= 150)) continue;
+    const x = dentro[0], perto = sitioPerto(x.p);
+    out.push({ k, m: ini, id: it.id, tipo: 'plano',
+      txt: `Às ${minHm(x.m)} estavam ${perto ? `perto de ${esc(perto)}, a ${distTxt(metros(x.p, ps.p))} dali` : `a ${distTxt(metros(x.p, ps.p))} dali`}.`,
+      perg: `Fizeram «${esc(it.titulo)}» (${h0(hhmm(it.hora))})?`, sim: '✓ Fizemos', nao: '✗ Não fizemos' });
+  }
+  return out.sort((x, y) => y.m - x.m);
+}
+function rastoCartao() {
+  RASTO_Q = perguntasRasto();
+  const q = RASTO_Q[0];
+  if (!q) return '';
+  return `<div class="card ag-perg"><div class="ag-perg-cab"><small class="ag-et">📍 Por onde passaram${RASTO_Q.length > 1 ? ` · ${RASTO_Q.length} perguntas` : ''}</small>
+      <button type="button" class="btn-x" aria-label="Não sei" onclick="rastoResp('${escJs(q.k)}','x')">✕</button></div>
+    <p>${q.txt} <b>${q.perg}</b></p>
+    <div class="ag-bts"><button type="button" class="btn-pri" onclick="rastoResp('${escJs(q.k)}','sim')">${q.sim}</button>
+      <button type="button" class="btn-sec" onclick="rastoResp('${escJs(q.k)}','nao')">${q.nao}</button></div></div>`;
+}
+async function rastoResp(k, r) {
+  const q = RASTO_Q.find((x) => x.k === k);
+  if (!q) return;
+  try {
+    if (r === 'sim' && q.eid) await rastoFeito(q.eid, q.hm);
+    else if (r === 'sim' && q.id) {
+      const it = PLANO.find((x) => x.id === q.id);
+      if (it) {
+        const d = { feito: true, feito_em: isoParis(it.dia, it.hora), nao_feito: false };
+        await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+        Object.assign(it, d); lsSet('dl_plano', PLANO);
+        toast(`✓ ${it.titulo}`);
+      }
+    } else if (r === 'nao' && q.id) {
+      if (!(await gravarNaoFeito(q.id))) return;
+      toast('Fica riscado no plano ✓');
+    }
+  } catch (e) { toast('Não gravou: ' + (e instanceof TypeError ? 'sem rede' : e.message), 1); return; }
+  RASTO_RESP[k] = r; lsSet('dl_rasto_resp', RASTO_RESP);
+  renderAtual();
+}
+// "Sim": o item de hoje dessa atração/espetáculo (o de hora mais perto) fica
+// feito a essa hora; se não estava no plano, junta-se já feito.
+async function rastoFeito(eid, hm) {
+  const e = ENT.get(eid), dia = agoraEm(TZ).data;
+  if (!e) return;
+  const iso = isoParis(dia, hm), m = hm2min(hm);
+  const it = PLANO.filter((i) => i.entidade_id === eid && i.dia === dia && !i.feito && i.tipo !== 'reserva')
+    .sort((x, y) => Math.abs(minParis(x) - m) - Math.abs(minParis(y) - m))[0];
+  if (it) {
+    const d = { feito: true, feito_em: iso, nao_feito: false, hora: hm };
+    if (it.fim && it.hora) d.fim = somarMin(hhmm(it.fim), m - hm2min(it.hora));
+    await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+    Object.assign(it, d);
+  } else {
+    const r = await sbReq('POST', 'plano', { dia, hora: hm, fuso: TZ, titulo: e.name, tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao',
+      parque: e.parque, entidade_id: eid, feito: true, feito_em: iso }, { Prefer: 'return=representation' });
+    if (r && r[0]) PLANO.push(r[0]);
+  }
+  ordenarPlano(); lsSet('dl_plano', PLANO);
+  toast(`✓ ${e.name} · às ${h0(hm)}`);
+}
+
 /* ── ECRÃ AO VIVO ────────────────────────────────────────────────────── */
 const ESTADO_ORD ={ OPERATING: 0, DOWN: 1, CLOSED: 2, REFURBISHMENT: 3 };
 const favDe = (id) => (FROZEN.has(id) ? '❄️' : PRINCESAS.has(id) ? '👑' : '');
@@ -1440,6 +1633,7 @@ function vivoLocalizar(manual) {
   navigator.geolocation.getCurrentPosition((p) => {
     VGEO.ocupado = false; VGEO.perm = 'granted';
     VGEO.pos = [p.coords.latitude, p.coords.longitude]; VGEO.at = Date.now();
+    rastoJuntar(VGEO.pos, p.coords.accuracy);
     vivoRedesenhar();
   }, (err) => {
     VGEO.ocupado = false;
@@ -1720,6 +1914,11 @@ function renderMais() {
     <p class="mu pequeno">O botão ✨ IA, no topo, pede propostas de ajuste ao plano do dia: escreves ou ditas o que se passa e aceitas só o que quiseres. Cada pedido custa uma fração de cêntimo e fica registado no AI-API-Control.</p>
     ${segMotor()}
     ${IA_ULTIMO ? `<p class="mu pequeno">Último pedido: ${esc([IA_ULTIMO.modelo, custoTxt(IA_ULTIMO.custo_eur), haQuanto(IA_ULTIMO.at)].filter(Boolean).join(' · '))}</p>` : ''}</div>`;
+  const nRasto = RASTO.filter((x) => dataEmParis(new Date(x.t).toISOString()) === agoraEm(TZ).data).length;
+  html += `<div class="card"><h3>📍 Por onde passámos</h3>
+    <p class="mu pequeno">Com a app aberta (e a localização autorizada), a app guarda por onde passam, <b>só neste telemóvel</b>, e pergunta no 🧭 Agora se viram um espetáculo ou fizeram uma atração. Nunca marca nada sozinha.</p>
+    <p class="mu pequeno">Hoje: ${nRasto} posição${nRasto === 1 ? '' : 'ões'} guardada${nRasto === 1 ? '' : 's'}.</p>
+    ${RASTO.length ? '<div class="botoes"><button type="button" class="btn-sec" onclick="rastoApagar()">Apagar o rasto</button></div>' : ''}</div>`;
   html += `<div class="card"><h3>Notificações</h3><div id="cfg-push" class="push-card"></div>
     <div class="botoes"><button type="button" class="btn-sec" onclick="pushTeste()">Enviar teste</button>
     <button type="button" class="btn-sec" onclick="verificarAgora()">Verificar agora</button></div></div>`;
@@ -1738,6 +1937,10 @@ function renderMais() {
     <p class="rodape">Ao vivo: api.themeparks.wiki (não oficial) · Meteorologia: Open-Meteo · versão ${APP_BUILD}</p>`;
   $('s-mais').innerHTML = html;
   pushPintar();
+}
+function rastoApagar() {
+  if (!confirm('Apagar as posições guardadas neste telemóvel?')) return;
+  RASTO = []; lsSet('dl_rasto', RASTO); renderMais();
 }
 async function carregarAcessos() {
   try { ACESSOS = await sbReq('GET', 'allowed_users?select=email,nome&order=criado_em'); } catch (e) { ACESSOS = []; }
@@ -2689,10 +2892,11 @@ function arrancarApp() {
   // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
   // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
   setInterval(() => {
-    if (document.visibilityState === 'visible') carregarTudo(false);
+    if (document.visibilityState === 'visible') { carregarTudo(false); rastoAmostra(); }
   }, 60000);
+  rastoAmostra();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') atualizarTudo(false); else { pararGeo(); agGeoParar(); }
+    if (document.visibilityState === 'visible') { atualizarTudo(false); rastoAmostra(); } else { pararGeo(); agGeoParar(); }
   });
   window.addEventListener('online', () => atualizarTudo(false));
   window.addEventListener('hashchange', () => irParaHash());

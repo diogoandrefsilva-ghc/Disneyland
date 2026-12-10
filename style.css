@@ -640,3 +640,10 @@ details.passados[open] > summary::after { content: " ▴"; }
 .ia-uma { margin-top: 12px; }
 .ia-uma > summary { cursor: pointer; color: var(--azul); font-weight: 700; font-size: 14px; padding: 6px 0; }
 .cf-ok { margin-top: 14px; background: #e5f6ee; color: #136b45; border-radius: 12px; padding: 11px 13px; font-weight: 700; }
+
+/* Por onde passaram (a pergunta do rasto) */
+.ag-perg { border: 1px solid #c9d8f5; background: #f3f7ff; padding: 10px 13px 12px; }
+.ag-perg-cab { display: flex; justify-content: space-between; align-items: center; margin: -2px -6px 0 0; }
+.ag-perg .ag-et { color: #234a99; margin: 0; }
+.ag-perg p { margin: 4px 0 0; font-size: 15px; line-height: 1.4; }
+.ag-perg .ag-bts .btn-pri, .ag-perg .ag-bts .btn-sec { flex: 1 1 auto; padding: 10px 12px; font-size: 14px; }

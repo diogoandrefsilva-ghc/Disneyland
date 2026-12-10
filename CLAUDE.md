@@ -21,7 +21,7 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  AGORA (o percurso) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  AGORA (o percurso) · POR ONDE PASSARAM (o rasto) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
@@ -189,6 +189,22 @@ caminho para o hotel e o 1.º item de amanhã. "✗ Saltar" (`agSaltar`) grava o
 `nao_feito` (desfaz-se na folha do item). Na Agenda de hoje, o que já passou
 (3 ou mais) fica fechado em "✓ N já passaram".
 
+## Por onde passaram (o rasto)
+Uma web app no iPhone só tem GPS com a app aberta à frente (nada em segundo
+plano). Cada posição que a app já tem (o ponto azul do Agora e do mapa, o Ao
+vivo) e uma a cada ~2,5 min com a app aberta (`rastoAmostra`, só se a
+localização já está autorizada) vão para `dl_rasto`, **só nesse telemóvel**
+(dias da viagem; Mais › "📍 Por onde passámos" mostra quantas e apaga).
+`perguntasRasto` cruza o rasto com os sítios (`posEnt`, `SITIOS`) e as horas e
+PERGUNTA no topo do Agora (`rastoCartao`, uma de cada vez; nunca marca sozinha):
+espetáculo com sessão quando estavam a ≤70 m (≤110 m nos `SITIOS`, aproximados)
+→ "Viram …?"; atração com 2+ posições seguidas a ≤45 m e ≥5 min (depois de
+saírem) → "Andaram?"; item do plano (atração/espetáculo/personagem) que
+"passou" mas à hora dele estavam a >150 m → "Fizeram …?". Não pergunta o que
+o plano já diz nem o que já está marcado. "Sim" (`rastoFeito`): o item de hoje
+dessa entidade fica feito a essa hora (muda-lhe a hora), ou junta-se um já
+feito; "Não fizemos" grava o `nao_feito`; as respostas ficam em `dl_rasto_resp`.
+
 ## O mapa
 O mapa é Leaflet com os mosaicos do OpenStreetMap (`tile.openstreetmap.org`,
 com `crossOrigin` para a cache do SW). O sítio de cada item, por ordem:
@@ -254,4 +270,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 13, `disneyland-v13`).
+build 14, `disneyland-v14`).
