@@ -315,6 +315,40 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   a partir de N+2 min antes; com o cron de 5 em 5 min chega entre N+2 e N−3
   min antes (pedido "5 min antes": entre 7 e 2 min antes).
 
+## ✓ A hora das feitas (desde o build 26)
+Pedido: "quando marco uma atração ou espetáculo como feito, só devia aparecer as
+horas oficiais do evento; nas sem horário, bastam intervalos de 15 minutos".
+- **A hora oficial** (`horaOficial`, ao pé do `feitoTxt`): num espetáculo (ou
+  atração com sessões no `/live`), a última sessão desse dia que já tinha
+  começado; sem sessões, o quarto de hora de antes (`QUARTO`). O
+  `fizemosAgora` grava sempre essa (o "Já fizemos, às", o "Fizemos" do mapa, o
+  ○ dos objetivos, o "Acabámos" e o "a fazer agora" que acaba sozinho): o
+  desfile das 17:45 marcado às 18:08 fica às 17:45; uma volta às 14:23, às 14:15.
+  "Agora" ainda conta com uma sessão que começa daqui a ≤5 min.
+- **"Já fizemos, às"** na folha (`fizHorasHtml`): uma lista, não uma hora
+  livre: as sessões de hoje que já começaram; sem sessões, de 15 em 15 min
+  desde que abriu (`objJanela`) até agora. Vem a mais recente escolhida. Sem
+  nenhuma ("a 1.ª sessão é às…", "ainda não abriu"), o botão fica desligado.
+- A hora do 🎯 objetivo numa atração (ou espetáculo sem sessões publicadas) é
+  também uma lista de 15 em 15 min, dentro do horário.
+- **O que se mostra** (`horaFeita`, usada pelo `feitoTxt` e pelo
+  `feitaQuando`): a hora oficial também das marcadas antes do build 26 com a
+  hora do toque (um espetáculo sem sessões conhecidas nesse dia fica com a
+  gravada). As sessões dos dias da viagem que já passaram ficam no `dl_horas`
+  (`carregarHoras` já não as perde quando a fonte deixa de as dar). Em
+  11/12/2026 acertaram-se na BD o desfile (18:08 → 17:45) e o Tales of Magic
+  (22:33 → 21:00); a Minnie's Dream Factory (12:02) acerta-se só no ecrã.
+- **✓ Feitas** (o filtro das Atrações; `feitasHtml`) é um diário: por dia (o
+  mais recente em cima; no lugar da ordem Perto/Espera/Top/A–Z, os dias:
+  Todos · Ontem · Hoje, `ATR_FD`) e, em cada dia, pela hora oficial. Todas as
+  linhas iguais (`feitaLinha`): a terra e o parque, "🎯 Era objetivo do dia" e,
+  à direita, a hora ("a sessão" ou "✓ feita"). Sem o estado de agora (fila,
+  fechada, "fecha às", apagada), que antes fazia umas parecerem diferentes das
+  outras. Uma feita duas vezes aparece duas vezes.
+- "fecha às HH:MM" na linha só antes dessa hora: depois, se o `/live` ainda a
+  dá a funcionar, não se diz nada (11/12: o horário dizia 21:00 e às 22:30
+  ainda havia filas).
+
 ## 🎯 Objetivos do dia (desde o build 25)
 Pedido depois de o plano ter saído: "objetivos do dia", com hora ou sem. Secção
 OBJETIVOS DO DIA de `app.js`.
@@ -334,10 +368,10 @@ OBJETIVOS DO DIA de `app.js`.
   falta): os dias (cada um liga e desliga) e, para cada um, a hora, opcional
   e **só as que existem** (pedido: "se souberes o horário, só me devias deixar
   escolher esses"): num espetáculo, as sessões desse dia (hoje, as que ainda
-  vêm; uma hora antiga que já não é sessão aparece com ⚠️); numa atração, uma
-  hora dentro de quando está aberta (`objJanela`: o horário dela, senão o do
+  vêm; uma hora antiga que já não é sessão aparece com ⚠️); numa atração, um
+  quarto de hora dentro de quando está aberta (`objJanela`: o horário dela, senão o do
   parque com o Extra Magic Time; `objHoraLivre` recusa o resto e o passado).
-  Hora livre só sem horário conhecido (sessões ainda não publicadas).
+  Sem sessões publicadas, também de 15 em 15 min (desde o build 26).
 - **Feito** (`objFeitoIt`) = essa atração ficou marcada nesse dia (`feitaMao`
   de qualquer item dela nesse dia: o "✓ Já fizemos", o "Fizemos" do mapa, o "a
   fazer agora" que acabou). O `fizemosAgora` prefere o item do objetivo. O ○
@@ -430,7 +464,7 @@ que comer".
   arrancar, mesmo que tenha estado fechada; à hora da sessão ou à prevista;
   "assumimos que sim"; se não gravar, tenta de 2 em 2 min). "+15 min"
   (`aquiMais`) adia. De outro dia, esquece-se sem marcar. **✓ Já fizemos, às HH:MM** (`fizemosAs`, na folha):
-  a hora que escolherem hoje (começa na de agora; não aceita o futuro). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
+  uma das horas oficiais de hoje (ver "A hora das feitas"). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
   `atrProxHtml`): por hora, a próxima sessão de cada espetáculo favorito
   (com as seguintes) e a hora a que uma atração favorita abre (se ainda vai
   abrir hoje) ou fecha (nas 2 h seguintes), com "saiam às HH:MM" (a pé + 5
@@ -527,4 +561,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 25, `disneyland-v25`).
+build 26, `disneyland-v26`).
