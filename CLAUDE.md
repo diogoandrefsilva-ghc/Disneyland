@@ -15,8 +15,8 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 
 ## Estrutura
 - `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
-  `page-sem-acesso`), e a app com 5 separadores (`s-atr` Atrações, `s-mapa`
-  Mapa, `s-prox` Próximos, `s-avisos` Avisos, `s-mais` Mais) e a folha
+  `page-sem-acesso`), e a app com 6 separadores (`s-atr` Atrações, `s-mapa`
+  Mapa, `s-prox` Próximos, `s-comer` Comer, `s-avisos` Avisos, `s-mais` Mais) e a folha
   `#folha` (ver atração; ver e editar um item do plano, já sem uso).
 - **Desde o build 21 a app é mais simples**: o Plano (Agora/Agenda/Mapa), o Ao
   vivo e o botão ✨ IA saíram da navegação, a pedido ("o plano não
@@ -29,7 +29,7 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
   AGORA (o percurso) · POR ONDE PASSARAM (o rasto) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES
-  (com o mapa do separador 🗺️) · ECRÃ PRÓXIMOS · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  (com o mapa do separador 🗺️) · ECRÃ PRÓXIMOS · ECRÃ COMER · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
@@ -310,6 +310,43 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   a partir de N+2 min antes; com o cron de 5 em 5 min chega entre N+2 e N−3
   min antes (pedido "5 min antes": entre 7 e 2 min antes).
 
+## 🍽️ Comer (desde o build 22)
+Só comida e bebida (secção ECRÃ COMER de `app.js`), em ☰ Lista ou 🗺️ Mapa
+(`dl_comer_v`), pedido por quem "tem uma dificuldade gigante em selecionar o
+que comer".
+- **Os sítios** (`comidas()`): os `RESTAURANT` do `/live` dos dois parques e
+  os de `LOCS.r` (`carregarLocais` guarda agora também o nome dos restaurantes
+  do `/children`; e, se o destino da api.themeparks.wiki os tiver —
+  `/entity/{parque}` → `destinationId` → `/children` —, os de fora dos parques
+  a menos de 2,5 km: a Disney Village e os hotéis, `c: 'vil'`; não verificado
+  com a fonte a sério).
+- **O que há** (`comInfo`): `COMIDA` em CONFIG, pelo nome (serviço: balcao ·
+  mesa · buffet · lanche · cafe · bar; o que há: as chaves de `COZ` 🍔 🍕 🌭 🍗
+  🌮 🥪 🐟 🥩 🌍 🥖 🍦 ☕; uma descrição curta; 👑/❄️/👧). Feito de memória, é
+  aproximado (a app diz "a ementa confirma-se à porta"); o que não está lá
+  adivinha-se pelo nome.
+- **Aberto?** (`comEstado`): o horário do dia de cada um (`HORAS`, agora com os
+  períodos `p`, porque um restaurante fecha entre o almoço e o jantar; os
+  restaurantes só entram no `carregarHoras` depois de abrirem o separador
+  uma vez, `dl_comer_usou`) e o estado do `/live`; sem nenhum, "sem horário".
+- **Lista**: Abertos agora, do mais perto (os minutos a pé à direita); depois,
+  fechados: sem horário conhecido, 🪑 à mesa e buffets (costumam precisar de
+  reserva), abrem mais tarde, fechados. Filtros: o momento (Tudo · 🍽️
+  Refeição · 🍦 Lanche · ☕ Bebidas; à hora de almoço e de jantar,
+  `horaDeComer`, começa em Refeição) e "Apetece:" (só os de `COZ` que há).
+  Em cima, as mesas marcadas de hoje e amanhã (as `refeicao` do plano com
+  `entidade_id`).
+- **🎲 Escolham por nós** (`comerSortear`): um dos 5 mais perto (até ao dobro
+  do mais perto, ou 8 min), aberto agora, não a fechar daqui a ≤30 min, ao
+  balcão, com os filtros; o mais perto sai mais vezes; "🎲 Outro" não repete.
+  Na lista, um cartão em cima; no mapa, o marcador (anel dourado) com o balão.
+- **Mapa** (`CM`, uma instância só, como o `AM`): o emoji de cada um; anel
+  verde = aberto, cinzento pequeno = fechado ou mais tarde, ✅ = mesa
+  marcada; juntam-se a menos de 28 px. No mapa não há a linha "a pé desde"
+  nem as mesas marcadas (para caber o mapa); o 📍 está no mapa.
+- Folha `abrirComida`: o que há, aberto/fecha, o horário de hoje e amanhã, a
+  mesa marcada, a pé e "🗺️ No mapa" (`comerVerNoMapa`).
+
 ## Esperas e atrações
 - A espera **agora** vem do `/live` (Ao vivo, Atrações e, no próprio dia, o
   Plano: "🟢 25 min de fila agora"). A **habitual** ("⏱ ~35 min de fila") é a
@@ -382,7 +419,7 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   ☆ Favorita e, durante a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca
   o item de hoje ainda não marcado (também o que só passou da hora) ou
   junta-o já feito à hora atual.
-- A app volta a abrir no último separador entre Atrações, Mapa e Próximos
+- A app volta a abrir no último separador entre Atrações, Mapa, Próximos e Comer
   (`dl_tab`), quando abre sem `#`.
 
 ## Notificações
@@ -392,4 +429,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 21, `disneyland-v21`).
+build 22, `disneyland-v22`).
