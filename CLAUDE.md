@@ -266,8 +266,25 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   junto (desde o build 17; o espetáculo tem a barra violeta e o 🎭 na linha,
   e no mapa é violeta), em ☰ Lista ou 🗺️ Mapa (`dl_atr_vista`), por
   🚶 Perto / ⏱ Espera (os minutos até se poder fazer: a fila, ou o que falta
-  para a próxima sessão; `atrMelhor` com `rk`/`ate`) / A–Z (por parque)
-  (`dl_atr_ord`). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
+  para a próxima sessão; `atrMelhor` com `rk`/`ate`) / 🔥 Top / A–Z (por
+  parque) (`dl_atr_ord`; ☰/🗺️ só com o ícone, para caber num iPhone).
+  **🔥 Top** (`procuraRank`): a api.themeparks.wiki não tem notas nem
+  avaliações, por isso a classificação é a fila média das 10h às 18h nestes
+  dias (`ESP`, ≥4 meias horas, só > 0 min). Na linha, "🔥 n.º N" até ao 10.º
+  (`TOP_N`; em Top, todas, com a média); na folha, "A N.ª com mais fila".
+  **📏 Altura mínima** (`ALTURAS` em CONFIG, pelo nome: a fonte não a dá; na
+  Disney conta a altura, não a idade): na linha, na folha e no balão. Se
+  disseram quanto ela mede (`alturaPerguntar`, `dl_altura`, só nesse
+  telemóvel), diz "ela pode"/"ela ainda não pode" e o filtro 👧 Para ela
+  tira as que ela não pode (`elaPode`).
+  **▶ Estamos a fazer agora** (`AQUI`, `dl_aqui`, só nesse telemóvel; na folha
+  e no balão do mapa): o cartão azul em cima ("desde as HH:MM", a fila quando
+  chegaram e agora) com "✓ Acabámos" (`aquiAcabar` → `fizemosAgora(id,
+  desde)`: feita à hora a que começaram); a linha e o marcador com contorno
+  azul; as distâncias contam-se dali até haver GPS mais recente (`atrRef`).
+  Começar outra com uma a decorrer pergunta se acabaram a anterior. Esquece-se
+  sozinho passadas 2 h. **✓ Já fizemos, às HH:MM** (`fizemosAs`, na folha):
+  a hora que escolherem hoje (começa na de agora; não aceita o futuro). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
   `atrProxHtml`): por hora, a próxima sessão de cada espetáculo favorito
   (com as seguintes) e a hora a que uma atração favorita abre (se ainda vai
   abrir hoje) ou fecha (nas 2 h seguintes), com "saiam às HH:MM" (a pé + 5
@@ -312,4 +329,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 18, `disneyland-v18`).
+build 19, `disneyland-v19`).

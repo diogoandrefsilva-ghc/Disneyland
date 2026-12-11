@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 18;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 19;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -94,6 +94,14 @@ const CRIANCA = {
   '449a20d8-9bfd-4b2b-b437-38a279aa8d88': '', 'a10b25e2-3176-449a-a8a5-4119902887bb': '81 cm',
   'f710814b-232d-4469-aad7-d98b328a15b7': '',
 };
+
+// A altura mínima (cm) das atrações que a têm, pelo nome (a api.themeparks.wiki
+// não a dá; na Disney conta a altura, não a idade). Confirma-se sempre à entrada.
+const ALTURAS = [
+  [/big thunder/, 102], [/indiana jones/, 140], [/hyperspace/, 120], [/star tours/, 102],
+  [/autopia/, 81, '1,32 m para conduzir sem adulto'], [/avengers|flight force/, 120],
+  [/crush/, 107], [/rc racer/, 120], [/parachute drop/, 81], [/twilight zone|tower of terror/, 102],
+];
 
 /* ── UTILITÁRIOS ─────────────────────────────────────────────────────── */
 const $ = (id) => document.getElementById(id);
@@ -1757,11 +1765,15 @@ function abrirEntidade(id) {
   const tip = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? esperaTipica(id, agoraEm(TZ).min) : null;
   const pa = e.queue?.PAID_RETURN_TIME;
   const fv = FAVS.has(id);
+  const aq = aquiAtual(), pr = e.entityType === 'ATTRACTION' ? procuraRank()[id] : null;
+  const viagem = DIAS.includes(hoje);
   abrirFolha(`<div class="ent-cab"><h3>${esc(e.name)} ${elaDe(id)}</h3>
     <button type="button" id="ent-fav" data-id="${id}" class="ent-fav${fv ? ' on' : ''}" onclick="favAlternar('${id}')">${fv ? '★ Favorita' : '☆ Favorita'}</button></div>
     <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
     ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b>${tip != null ? ` <span class="mu">· costuma ~${tip} min a esta hora</span>` : ''}</p>` : ''}
     ${pa && pa.price && pa.price.formatted ? `<p class="mu">Premier Access: ${esc(pa.price.formatted)}</p>` : ''}
+    ${e.entityType === 'ATTRACTION' ? `<p class="ent-alt">${alturaHtml(e)}</p>` : ''}
+    ${pr ? `<p class="mu">🔥 A ${pr.n}.ª com mais fila dos dois parques: ~${pr.w} min em média das 10h às 18h <small>(${espDiasTxt()})</small>${pr.n <= TOP_N ? ' — das que a malta mais procura' : ''}</p>` : ''}
     ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
     ${hh && hh.a && hh.f ? `<p>Hoje: aberta <b>${h0(hh.a)}–${h0(hh.f)}</b></p>` : ''}
     ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p><div class="ent-ir">${btnGmaps(q)}<button type="button" class="btn-sec" onclick="atrVerNoMapa('${id}')">🗺️ No mapa</button></div>` : ''}
@@ -1771,7 +1783,13 @@ function abrirEntidade(id) {
     ${passou.length ? `<p class="mu">📅 Estava no plano: ${passou.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')} (por marcar)</p>` : ''}
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
     ${naos.length ? `<p class="nao-txt">✗ Não fizemos: ${naos.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
-    ${DIAS.includes(hoje) ? `<button type="button" class="btn-sec btn-fizemos" onclick="fizemosAgora('${id}')">✓ Fizemos agora</button>` : ''}
+    ${!viagem ? '' : aq && aq.id === id
+    ? `<p class="ent-aq">▶ A fazer agora · desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})</p>
+      <div class="ent-fiz"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
+      <button type="button" class="btn-sec" onclick="aquiCancelar()">✕ Afinal não</button></div>`
+    : `<div class="ent-fiz"><button type="button" class="btn-sec btn-aqui" onclick="aquiComecar('${id}')">▶ Estamos a fazer agora</button></div>
+      <div class="ent-fiz"><button type="button" class="btn-sec btn-fizemos" onclick="fizemosAs('${id}')">✓ Já fizemos, às</button>
+      <input id="ent-fiz-h" type="time" value="${agoraEm(TZ).hm}" aria-label="A que horas"></div>`}
     <div class="campo"><div class="lab-linha"><label>Adicionar ao plano</label>${encDisponivel()
       ? `<button type="button" id="enc-pedir" class="btn-ia-onde" onclick="encPedir('${id}')"${ENC.a_pedir ? ' disabled' : ''}>${ENC.id === id && !ENC.item && ENC.res ? '✨ Pedir outra vez' : '✨ Onde encaixar?'}</button>` : ''}</div>
       <div id="enc-res" data-id="${id}">${encHtml(id)}</div>
@@ -1780,13 +1798,16 @@ function abrirEntidade(id) {
     <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button>
     <button type="button" class="btn-pri" onclick="adicionarEntidade('${id}')">＋ Adicionar</button></div>`);
 }
-// Fizemos agora: marca o item de hoje (o mais perto desta hora) ou, se não
-// estava no plano, junta-o já feito, à hora de agora (fica o registo).
-async function fizemosAgora(id) {
+// Fizemos agora (ou a uma hora de hoje, `desde`, em ms): marca o item de hoje
+// (o mais perto dessa hora) ou, se não estava no plano, junta-o já feito a
+// essa hora (fica o registo). Acaba o "estamos a fazer agora" dessa atração.
+async function fizemosAgora(id, desde) {
   const e = ENT.get(id), a = agoraEm(TZ);
   if (!e || !DIAS.includes(a.data)) return;
-  const quando = new Date().toISOString();
-  const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - a.min) : 9999);
+  if (AQUI && AQUI.id === id) { AQUI = null; lsSet('dl_aqui', null); }
+  const quando = new Date(desde || Date.now()).toISOString(), hm = hmLocal(quando, TZ);
+  const dur = desde && Date.now() - desde > 60000 ? Math.round((Date.now() - desde) / 60000) : null;
+  const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
   // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora)
   const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito)
     .sort((x, y) => dist(x) - dist(y))[0];
@@ -1795,14 +1816,14 @@ async function fizemosAgora(id) {
       await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando, nao_feito: false }, { Prefer: 'return=minimal' });
       Object.assign(it, { feito: true, feito_em: quando, nao_feito: false });
     } else {
-      const r = await sbReq('POST', 'plano', { dia: a.data, hora: a.hm, fuso: TZ, titulo: e.name,
+      const r = await sbReq('POST', 'plano', { dia: a.data, hora: hm, fuso: TZ, titulo: e.name,
         tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque, entidade_id: id,
         feito: true, feito_em: quando }, { Prefer: 'return=representation' });
       if (r && r[0]) PLANO.push(r[0]);
       ordenarPlano();
     }
     lsSet('dl_plano', PLANO);
-    fecharFolha(); toast(`✓ ${e.name} · às ${h0(a.hm)}`); renderAtual();
+    fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${dur ? ` (há ${dur} min)` : ''}`); renderAtual();
   } catch (err) { toast('Não gravou: ' + err.message, 1); }
 }
 async function adicionarEntidade(id) {
@@ -1824,8 +1845,11 @@ async function adicionarEntidade(id) {
    (de onde estão: o GPS liga sozinho se já deixaram; senão o último sítio
    conhecido de há menos de 15 min, ou a entrada dos parques) · ⏱ Espera
    (os minutos até se poder fazer: a fila de uma atração, o que falta para a
-   próxima sessão de um espetáculo) · A–Z (por parque: a lista do que já
-   fizemos). Em Perto e Espera os dois parques vão juntos e o que não está a
+   próxima sessão de um espetáculo) · 🔥 Top (as com mais fila em média nestes
+   dias: procuraRank, a classificação que há) · A–Z (por parque: a lista do
+   que já fizemos). 📏 A altura mínima (ALTURAS, pelo nome) e, se disseram
+   quanto ela mede (dl_altura), se ela pode. ▶ "Estamos a fazer agora" (AQUI)
+   e "✓ Já fizemos, às HH:MM" na folha. Em Perto e Espera os dois parques vão juntos e o que não está a
    funcionar (ou já não tem sessões hoje) fica no fim, em "Fechadas agora";
    antes disso, fechados em "Mais tarde hoje", os espetáculos cuja próxima
    sessão é daqui a mais de 1 h (TARDE_MIN): perto não chega, tem de ser já.
@@ -1844,7 +1868,7 @@ async function adicionarEntidade(id) {
    balão lista-os). O mapa é UM só (AM.w), mudado de sítio a cada desenho, e
    só muda o marcador que mudou (um balão aberto não salta). */
 let ATR_V = lsGet('dl_atr_vista', 'lista');     // lista | mapa
-let ATR_O = lsGet('dl_atr_ord', 'perto');       // perto | espera | az
+let ATR_O = lsGet('dl_atr_ord', 'perto');       // perto | espera | top | az
 let ATR_FECH = false;                           // "Fechadas agora" aberto
 let ATR_TARDE = false;                          // "Mais tarde hoje" aberto
 // Um espetáculo cuja próxima sessão é daqui a mais do que isto não é para
@@ -1865,6 +1889,97 @@ const elaDe = (id) => favDe(id) || (id in CRIANCA ? '👧' : '');
 const feitaMao = (i) => i.feito && !i.nao_feito;
 // Quando: "hoje às 10:12", "qui 10 às 9:10".
 const feitaQuando = (i, hoje) => { const t = feitoTxt(i, hoje); return /^(\d|às)/.test(t) ? 'hoje ' + t : t; };
+
+// ── a altura dela (só neste telemóvel) e a altura mínima de cada atração ──
+let ALTURA_ELA = lsGet('dl_altura', null);      // cm
+const cmTxt = (cm) => (cm >= 100 ? (cm / 100).toFixed(2).replace('.', ',') + ' m' : cm + ' cm');
+function alturaDe(e) {
+  if (!e || e.entityType !== 'ATTRACTION') return null;
+  const n = semAcento(e.name), a = ALTURAS.find(([r]) => r.test(n));
+  return a ? { cm: a[1], nota: a[2] || '' } : null;
+}
+// Pode? (sem a altura dela, ou sem altura mínima: sim)
+function elaPode(e) { const a = alturaDe(e); return !a || !ALTURA_ELA || ALTURA_ELA >= a.cm; }
+function alturaHtml(e) {
+  const a = alturaDe(e);
+  if (!a) return '📏 Sem altura mínima <small class="mu">(confirmem à entrada)</small>';
+  const ela = !ALTURA_ELA ? '' : ALTURA_ELA >= a.cm ? ' · <b class="ok-txt">✓ ela pode</b>' : ' · <b class="nao-txt">✗ ela ainda não pode</b>';
+  return `📏 Altura mínima: <b>${cmTxt(a.cm)}</b>${a.nota ? ` <small class="mu">(${esc(a.nota)})</small>` : ''}${ela} `
+    + `<button type="button" class="lnk" onclick="alturaPerguntar('${e.id}')">${ALTURA_ELA ? `ela mede ${cmTxt(ALTURA_ELA)} ✏️` : 'Quanto mede ela?'}</button>`;
+}
+function alturaPerguntar(id) {
+  const r = prompt('Quanto mede ela, em cm? (ex.: 98; vazio para esquecer)', ALTURA_ELA || '');
+  if (r == null) return;
+  const n = parseInt(String(r).replace(/\D/g, ''), 10);
+  if (!String(r).trim()) ALTURA_ELA = null;
+  else if (n >= 60 && n <= 160) ALTURA_ELA = n;
+  else { toast('Em cm, por exemplo 98', 1); return; }
+  lsSet('dl_altura', ALTURA_ELA);
+  if (id && ENT.has(id) && $('ent-fav')) abrirEntidade(id);
+  if (TAB === 'atr') renderAtracoes();
+}
+
+// ── a procura: a classificação que há ──
+// A api.themeparks.wiki não tem notas nem avaliações. O que há é a fila: a
+// média das 10h às 18h do que a vigia registou nestes dias (ESP). Quanto mais
+// fila, mais a malta lá quer ir. Só as atrações com fila (as de 0 min, não).
+const TOP_N = 10;                               // "🔥 n.º N" na linha só até aqui (em 🔥 Top, todas)
+let _proc = { k: '', m: {} };
+function procuraRank() {
+  const k = ESP.at + ':' + ENT.size;
+  if (_proc.k === k) return _proc.m;
+  const v = [];
+  for (const [id, o] of Object.entries(ESP.m || {})) {
+    const e = ENT.get(id);
+    if (e && e.entityType !== 'ATTRACTION') continue;
+    const ws = Object.entries(o || {}).filter(([h, w]) => Number(h) >= 20 && Number(h) < 36 && w != null).map(([, w]) => w);
+    if (ws.length < 4) continue;
+    const w = Math.round(ws.reduce((a, b) => a + b, 0) / ws.length);
+    if (w > 0) v.push([id, w]);
+  }
+  v.sort((a, b) => b[1] - a[1]);
+  const m = {};
+  v.forEach(([id, w], i) => { m[id] = { n: i + 1, w }; });
+  _proc = { k, m };
+  return m;
+}
+
+// ── "Estamos a fazer agora" ──
+// A atração (ou espetáculo) onde estão: na fila, a andar, a ver. Só neste
+// telemóvel (dl_aqui). Fica em cima no ecrã, as distâncias contam-se a partir
+// dela (enquanto não houver GPS mais recente) e "✓ Acabámos" marca-a feita à
+// hora a que começaram (fizemosAgora). Esquece-se sozinha passadas 2 h.
+let AQUI = lsGet('dl_aqui', null);              // { id, desde, w }
+const AQUI_MAX = 2 * 3600000;
+function aquiAtual() {
+  if (AQUI && !(Date.now() - AQUI.desde < AQUI_MAX)) { AQUI = null; lsSet('dl_aqui', null); }
+  return AQUI && ENT.has(AQUI.id) ? AQUI : null;
+}
+async function aquiComecar(id) {
+  const e = ENT.get(id);
+  if (!e) return;
+  const a = aquiAtual();
+  if (a && a.id !== id && confirm(`Acabaram ${ENT.get(a.id).name}? OK marca-a como feita.`)) await fizemosAgora(a.id, a.desde);
+  AQUI = { id, desde: Date.now(), w: e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null };
+  lsSet('dl_aqui', AQUI);
+  fecharFolha();
+  if (AM.map) AM.map.closePopup();
+  toast(`▶ ${e.name} · desde as ${h0(agoraEm(TZ).hm)}`);
+  renderAtual();
+}
+async function aquiAcabar() {
+  const a = aquiAtual();
+  if (a) await fizemosAgora(a.id, a.desde);
+}
+function aquiCancelar() { AQUI = null; lsSet('dl_aqui', null); fecharFolha(); renderAtual(); }
+// "✓ Já fizemos, às HH:MM" (hoje): a hora da caixa, que começa na de agora.
+function fizemosAs(id) {
+  const v = $('ent-fiz-h')?.value, a = agoraEm(TZ);
+  if (!v) { fizemosAgora(id); return; }
+  const dif = a.min - hm2min(v);
+  if (dif < -2) { toast('Essa hora ainda não chegou', 1); return; }
+  fizemosAgora(id, dif > 2 ? Date.now() - dif * 60000 : undefined);
+}
 
 // ── as favoritas ──
 let FAVS = new Set(lsGet('dl_favs', []));
@@ -1915,12 +2030,15 @@ function atrRef() {
   const u = RASTO[RASTO.length - 1];
   if (u) c.push([u.p, u.t]);
   const b = c.filter(([p, t]) => p && agora - t < 15 * 60000 && metros(p, RESORT_C) < 3000).sort((x, y) => y[1] - x[1])[0];
+  // A fazer agora uma atração: é lá que estão (até haver GPS mais recente).
+  const aq = aquiAtual(), qa = aq && posEnt(aq.id);
+  if (qa && (!b || b[1] < aq.desde)) return { p: qa, gps: true, aqui: true, at: agora, txt: ENT.get(aq.id).name };
   if (b) return { p: b[0], gps: true, at: b[1], txt: agora - b[1] < 3 * 60000 ? 'onde estás' : `onde estavas ${haQuanto(b[1])}` };
   return { p: ENTRADA, gps: false, longe: !!(VGEO.pos && metros(VGEO.pos, RESORT_C) >= 3000), txt: 'a entrada dos parques' };
 }
 const atrDoTipo = (e) => e.entityType === 'ATTRACTION' || (e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
 function atrPassa(e, its) {
-  if (ATR_F === 'ela' && !elaDe(e.id)) return false;
+  if (ATR_F === 'ela' && (!elaDe(e.id) || !elaPode(e))) return false;
   if (ATR_F === 'fav' && !FAVS.has(e.id)) return false;
   if (ATR_F === 'feitas' && !its.some(feitaMao)) return false;
   const q = semAcento(ATR_Q.trim());
@@ -1937,7 +2055,7 @@ function atrMelhor(a, b) {
 function atrDados() {
   const porEnt = planoPorEnt();
   const agora = agoraEm(TZ), ag = agora.min, hoje = agora.data;
-  const ref = atrRef();
+  const ref = atrRef(), rank = procuraRank(), aq = aquiAtual();
   const todas = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && atrDoTipo(e)));
   const lst = todas.map((e) => {
     const its = (porEnt.get(e.id) || []).slice().sort((a, b) => (a.dia + (a.hora || '')).localeCompare(b.dia + (b.hora || '')));
@@ -1958,12 +2076,14 @@ function atrDados() {
       ate: at ? (opera ? w ?? 0 : 1e4) : (fut.length ? hm2min(fut[0]) - ag : 1e4),
       t: at && opera ? esperaTipica(e.id, ag) : null,
       d: q ? metros(ref.p, q) : null,
-      feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id) };
+      feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id),
+      alt: alturaDe(e), pr: rank[e.id] || null, aqui: !!aq && aq.id === e.id };
   }).filter(Boolean);
   const nm = (a, b) => nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
   const dd = (a, b) => (a.d ?? 1e9) - (b.d ?? 1e9);
   if (ATR_O === 'perto') lst.sort((a, b) => dd(a, b) || nm(a, b));
   else if (ATR_O === 'espera') lst.sort((a, b) => atrMelhor(a, b) || dd(a, b));
+  else if (ATR_O === 'top') lst.sort((a, b) => ((a.pr?.n ?? 1e4) - (b.pr?.n ?? 1e4)) || (b.at - a.at) || nm(a, b));
   else lst.sort(nm);
   // Em que parque estão (o da coisa mais perto, a menos de 400 m): o outro diz-se.
   let pqAqui = null;
@@ -1990,16 +2110,19 @@ function atrProcurar() {
 function renderAtracoes() {
   // A escrever na caixa de procurar: só a lista (senão fugia o teclado).
   if (document.activeElement?.id === 'atr-q' && $('atr-lista')) { atrLista(); return; }
-  let html = `<div class="atr-ctl"><div class="seg mini">${[['perto', '🚶 Perto'], ['espera', '⏱ Espera'], ['az', 'A–Z']]
+  let html = `<div class="atr-ctl"><div class="seg mini">${[['perto', '🚶 Perto'], ['espera', '⏱ Espera'], ['top', '🔥 Top'], ['az', 'A–Z']]
     .map(([o, t]) => `<button type="button" class="${ATR_O === o ? 'on' : ''}" onclick="atrOrdem('${o}')">${t}</button>`).join('')}</div>`
-    + `<div class="seg mini">${[['lista', '☰ Lista'], ['mapa', '🗺️ Mapa']]
-      .map(([v, t]) => `<button type="button" class="${ATR_V === v ? 'on' : ''}" onclick="atrVista('${v}')">${t}</button>`).join('')}</div></div>`;
+    + `<div class="seg mini vis">${[['lista', '☰', 'Lista'], ['mapa', '🗺️', 'Mapa']]
+      .map(([v, t, a]) => `<button type="button" class="${ATR_V === v ? 'on' : ''}" aria-label="${a}" title="${a}" onclick="atrVista('${v}')">${t}</button>`).join('')}</div></div>`;
   html += '<div id="atr-ref" class="atr-ref"></div>';
   html += `<div class="chips atr-chips"><button type="button" class="chip${ATR_PROC || ATR_Q ? ' on' : ''}" aria-label="Procurar" onclick="atrProcurar()">🔎${ATR_PROC || ATR_Q ? ' ✕' : ''}</button>`
     + [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['feitas', '✓ Feitas']]
       .map(([f, t]) => `<button type="button" class="chip${ATR_F === f ? ' on' : ''}" onclick="atrFiltro('${f}')">${t}</button>`).join('') + '</div>';
   if (ATR_PROC || ATR_Q) html += `<input id="atr-q" class="atr-q" type="search" placeholder="Procurar atração ou espetáculo…" value="${esc(ATR_Q)}" oninput="ATR_Q=this.value;atrLista()">`;
-  html += '<div id="atr-prox"></div>';
+  if (ATR_F === 'ela') html += `<p class="atr-dica">👧 Calmas para 3 anos, e as de ❄️ Frozen e 👑 princesas. 📏 <button type="button" class="lnk" onclick="alturaPerguntar()">${ALTURA_ELA
+    ? `Ela mede ${cmTxt(ALTURA_ELA)} ✏️` : 'Quanto mede ela?'}</button>${ALTURA_ELA ? ' (só as que ela pode)' : ''}</p>`;
+  if (ATR_O === 'top') html += `<p class="atr-dica">🔥 As que têm mais fila nestes dias (a média das 10h às 18h): é onde a malta mais quer ir.</p>`;
+  html += '<div id="atr-aqui"></div><div id="atr-prox"></div>';
   if (ATR_V === 'mapa') html += '<div id="atr-mapa-slot" class="mapa-slot"></div>'
     + '<p class="atr-legenda"><span><i class="lg-w">25</i> fila (min)</span><span><i class="lg-sh">10:30</i> espetáculo</span>'
     + '<span><b class="lg-st">★</b> favoritas</span><span>👧 ❄️ 👑 para ela</span><span><i class="lg-ok">✓</i> já fizemos</span></p>';
@@ -2014,9 +2137,10 @@ function atrRefPintar(D) {
   const el = $('atr-ref');
   if (!el) return;
   const ref = D ? D.ref : atrRef();
-  const fresco = ref.gps && Date.now() - ref.at < 3 * 60000;
+  const fresco = ref.gps && !ref.aqui && Date.now() - ref.at < 3 * 60000;
   let esq;
-  if (ref.gps) esq = `📍 A pé desde <b>${esc(ref.txt)}</b>`;
+  if (ref.aqui) esq = `▶ A pé desde <b>${esc(ref.txt)}</b>`;
+  else if (ref.gps) esq = `📍 A pé desde <b>${esc(ref.txt)}</b>`;
   else if (ATG.geo != null) esq = '📍 A procurar onde estás…';
   else esq = `🚪 A pé desde <b>a entrada</b>${ref.longe ? ' <small>(estás longe)</small>' : ''}`
     + (ATG.perm === 'denied' ? ' <small>(sem acesso à localização)</small>' : '');
@@ -2032,6 +2156,8 @@ function atrLista() {
   atrRefPintar(D);
   const px = $('atr-prox');
   if (px) px.innerHTML = atrProxHtml(D);
+  const aqEl = $('atr-aqui');
+  if (aqEl) aqEl.innerHTML = atrAquiHtml();
   const mapa = ATR_V === 'mapa';
   const linhas = (l) => `<div class="lista">${l.map((x) => atrLinha(x, D, mapa)).join('')}</div>`;
   let html = '';
@@ -2086,19 +2212,26 @@ function atrLinha(x, D, mapa) {
     }
     const { w, t } = x;
     const cmp = t == null ? '' : w != null && w <= t - 10 ? `<i class="menos">🟢 menos do que o costume (~${t})</i>`
-      : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : `costuma ~${t} min`;
-    l2 = [horas, cmp].filter(Boolean).join(' · ');
+      : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : ATR_O === 'top' ? '' : `costuma ~${t} min`;
+    // Em 🔥 Top, a média já está na linha: o costume diz-se sem o número.
+    const cmpTop = ATR_O !== 'top' || t == null ? cmp : w != null && w <= t - 10 ? '<i class="menos">🟢 agora menos fila</i>'
+      : w != null && w >= t + 15 ? '<i class="mais">🔺 agora mais fila</i>' : '';
+    const top = x.pr && (ATR_O === 'top' || x.pr.n <= TOP_N)
+      ? `<i class="top">🔥 n.º ${x.pr.n}${ATR_O === 'top' ? ` · ~${x.pr.w} min em média` : ''}</i>` : '';
+    const alt = x.alt ? `<i class="alt${elaPode(e) ? '' : ' nao'}">📏 ${cmTxt(x.alt.cm)}${!ALTURA_ELA ? '' : elaPode(e) ? ' ✓' : ' · ela não'}</i>` : '';
+    l2 = [top, alt, horas, cmpTop].filter(Boolean).join(' · ');
   } else {
     l2 = '🎭 ' + (x.fut.length > 1 ? `depois ${x.fut.slice(1, 4).map(h0).join(' · ')}${x.fut.length > 4 ? '\u00a0…' : ''}`
       : x.fut.length ? 'a última de hoje' : x.s.length ? 'já não há mais sessões hoje'
       : e.status === 'OPERATING' ? 'espetáculo, sem horário publicado' : 'sem sessões hoje');
   }
   const l3 = [
+    x.aqui ? `<small class="aq">▶ A fazer agora · ${esc(haQuanto(AQUI.desde))}</small>` : '',
     feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
   const toque = mapa && x.q ? `atrFocar('${e.id}')` : `abrirEntidade('${e.id}')`;
-  return `<div class="lv atr${at ? '' : ' show'}${feitas.length ? ' feita' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">` + btnFav(e.id, x.fav)
+  return `<div class="lv atr${at ? '' : ' show'}${feitas.length ? ' feita' : ''}${x.aqui ? ' aqui' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">` + btnFav(e.id, x.fav)
     + `<div class="lv-tx"><b>${esc(e.name)} ${x.ela}</b>`
     + (l1 ? `<small class="dist${ATR_O === 'perto' ? ' forte' : ''}">${l1}</small>` : '')
     + (l2 ? `<small>${l2}</small>` : '') + l3 + `</div>${dir}</div>`;
@@ -2171,6 +2304,20 @@ function atrProxHtml(D) {
     + `<summary><b>★ A seguir<span class="px-t1"> nas favoritas</span></b>${prim}</summary>`
     + (linhas || '<p class="px-nada">Nada marcado para o resto do dia nas favoritas.</p>')
     + (chips ? `<div class="px-agora"><small>Fila agora</small>${chips}</div>` : '') + '</details>';
+}
+
+// O cartão de cima: o que estão a fazer agora (com "✓ Acabámos").
+function atrAquiHtml() {
+  const a = aquiAtual();
+  if (!a) return '';
+  const e = ENT.get(a.id);
+  const w = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null;
+  const fila = [a.w != null ? `a fila dizia ${a.w} min quando chegaram` : '', w != null && w !== a.w ? `agora diz ${w}` : ''].filter(Boolean).join(' · ');
+  return `<div class="card atr-aqui" onclick="abrirEntidade('${a.id}')"><div class="aq-tx">`
+    + `<small>▶ A fazer agora · desde as ${h0(hmLocal(new Date(a.desde).toISOString(), TZ))} (${esc(haQuanto(a.desde))})</small>`
+    + `<b>${esc(e.name)} ${elaDe(a.id)}</b>${fila ? `<small>${fila}</small>` : ''}</div>`
+    + '<button type="button" class="btn-pri aq-fim" onclick="event.stopPropagation();aquiAcabar()">✓ Acabámos</button>'
+    + '<button type="button" class="aq-x" aria-label="Afinal não" onclick="event.stopPropagation();aquiCancelar()">✕</button></div>';
 }
 
 function atrResumoHtml(D) {
@@ -2248,6 +2395,7 @@ function atrMk(xs, D) {
   const fav = xs.some((y) => y.fav);
   if (fav) cls += ' fav';
   if (xs.length === 1 && x.feitas.length) cls += ' feita';
+  if (xs.some((y) => y.aqui)) cls += ' aqui';
   const ela = xs.map((y) => favDe(y.e.id)).find(Boolean) || (xs.some((y) => y.ela) ? '👧' : '');
   const nome = xs.length > 1 ? `${e.name} +${xs.length - 1}` : e.name;
   return `<div class="${cls}">${txt}${fav ? '<i class="st">★</i>' : ''}${ela ? `<i class="f">${ela}</i>` : ''}`
@@ -2265,6 +2413,7 @@ function atrPopup(xs, D) {
         : e.status === 'DOWN' ? '<b class="c-parada">Parada</b> agora'
         : e.status === 'REFURBISHMENT' ? 'Em obras'
         : 'Fechada agora' + (h && h.a && D.ag < hm2min(h.a) ? ` · abre às ${h0(h.a)}` : '');
+      if (x.alt) est += ` · <span class="${elaPode(e) ? '' : 'nao-txt'}">📏 ${cmTxt(x.alt.cm)}</span>`;
     } else {
       est = x.fut.length ? `Próxima <b>${h0(x.fut[0])}</b> · ${faltaTxt(hm2min(x.fut[0]) - D.ag)}`
           + (x.fut.length > 1 ? ` · depois ${x.fut.slice(1, 3).map(h0).join(' · ')}` : '')
@@ -2274,8 +2423,9 @@ function atrPopup(xs, D) {
     const podeFazer = !x.feitas.length && DIAS.includes(D.hoje);
     return `<div class="ap-it" onclick="abrirEntidade('${e.id}')"><div class="ap-cab"><b>${esc(e.name)} ${x.ela}</b>${btnFav(e.id, x.fav)}</div>`
       + `<small>${est}</small>${x.d != null ? `<small>${aPeTxt(x.d)}</small>` : ''}${feita}`
-      + `<div class="ap-bts"><span class="pp-abrir">Abrir ›</span>${podeFazer
-        ? `<button type="button" class="ap-fiz" onclick="event.stopPropagation();fizemosAgora('${e.id}')">✓ Fizemos</button>` : ''}</div></div>`;
+      + `<div class="ap-bts"><span class="pp-abrir">Abrir ›</span><span>${podeFazer && !x.aqui
+        ? `<button type="button" class="ap-fiz ap-aq" onclick="event.stopPropagation();aquiComecar('${e.id}')">▶ Agora</button>` : ''}${podeFazer
+        ? `<button type="button" class="ap-fiz" onclick="event.stopPropagation();${x.aqui ? 'aquiAcabar()' : `fizemosAgora('${e.id}')`}">${x.aqui ? '✓ Acabámos' : '✓ Fizemos'}</button>` : ''}</span></div></div>`;
   }).join('') + `<a class="pp-ir" href="${gmapsAPe(xs[0].q)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a></div>`;
 }
 
