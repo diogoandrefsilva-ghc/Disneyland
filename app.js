@@ -1890,7 +1890,6 @@ function abrirEntidade(id) {
   const w = e.queue?.STANDBY?.waitTime;
   const feitas = PLANO.filter((i) => i.entidade_id === id && feitaMao(i));
   const marcs = marcacoesProx().filter((i) => i.entidade_id === id);
-  const objs = PLANO.filter((i) => eObjetivo(i) && i.entidade_id === id && i.dia >= hoje).sort((x, y) => (x.dia + (x.hora || '')).localeCompare(y.dia + (y.hora || '')));
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), r = atrRef(), ref = r.gps ? r : refVivo(e.parque);
   const tip = !show && e.status === 'OPERATING' ? esperaTipica(id, a.min) : null;
   const pa = e.queue?.PAID_RETURN_TIME;
@@ -1920,7 +1919,7 @@ function abrirEntidade(id) {
     q ? `<button type="button" class="ea" onclick="atrVerNoMapa('${id}')">${ic('mapa')}<span>No mapa</span></button>` : '',
     `<button type="button" id="ent-fav" data-id="${id}" class="ea fav${fv ? ' on' : ''}" aria-pressed="${fv}" onclick="favAlternar('${id}')">${ic('estrela')}<span>Favorita</span></button>`,
     viagem ? `<button type="button" class="ea" onclick="abrirMarcacao(null, '${id}')">${ic('sino')}<span>Marcação</span></button>` : '',
-    objDias().length ? `<button type="button" class="ea obj${objs.some((o) => o.dia === hoje) ? ' on' : ''}" onclick="abrirObjetivo(null, '${id}', null, 1)">${ic('alvo')}<span>Objetivo</span></button>` : '',
+    objBotaoHtml(id),
   ].join('');
   // os pormenores
   const chips = (l, dia) => l.map((h) => `<i${dia !== hoje ? '' : h === prox ? ' class="prox"' : hm2min(h) < a.min - 5 ? ' class="ja"' : ''}>${h0(h)}</i>`).join('');
@@ -1938,7 +1937,6 @@ function abrirEntidade(id) {
   // o registo (só durante a viagem)
   const reg = [
     feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitoTxt(i, '')).join(', ')}`, 'ok') : '',
-    ...objs.map((o) => row('alvo', `<b>Objetivo: ${objDiaTxt(o.dia, hoje)}${o.hora ? ' às ' + h0(hhmm(o.hora)) : ''}</b> <small>· ${objFeitoIt(o) ? '✓ feito' : o.hora ? 'com hora' : 'quando der'}</small>`, 'obj', `abrirObjetivo(${o.id}, '${id}', null, 1)`)),
     ...marcs.map((i) => row('sino', `<b>Marcação: ${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> <small>· ${lembrarTxt(i.lembrar_min).slice(3)}</small>`, 'marc', `abrirMarcacao(${i.id})`)),
   ].join('');
   const fazer = !viagem ? '' : aq && aq.id === id
@@ -1956,6 +1954,7 @@ function abrirEntidade(id) {
     ${fotoHero(e)}
     ${stats}
     ${acoes ? `<div class="ent-acoes">${acoes}</div>` : ''}
+    <div id="ent-obj">${objPainelHtml(id)}</div>
     ${descHtml(e)}
     ${lin ? `<div class="ent-lista">${lin}</div>` : ''}
     ${reg ? `<div class="ent-lista">${reg}</div>` : ''}
@@ -2865,9 +2864,11 @@ function atrOndeEstou() {
    O que querem fazer em cada dia (pedido depois de o plano ter saído): as
    atrações e os espetáculos, cada um com hora ou sem. São itens de
    disney.plano com `objetivo` (tipo atracao/espetaculo, `entidade_id`; `hora`
-   nula = "quando der"), um por atração e dia. Põem-se na folha da atração
-   ("🎯 Objetivo do dia") ou no "＋ Objetivo" do cartão (abrirObjetivo: o dia,
-   a hora se quiserem; num espetáculo, as sessões desse dia num toque).
+   nula = "quando der"), um por atração e dia. Não são marcações: põem-se num
+   toque, no botão "Objetivo" da folha da atração (o de hoje) ou na lista do
+   "＋ Objetivos" do cartão (abrirObjEscolher); o dia e a hora (opcional, e só
+   as que existem: as sessões, ou dentro do horário) mudam-se no painel da
+   folha (objPainelHtml).
    Feito = essa atração ficou marcada nesse dia (este item ou outro dela: o "✓
    Já fizemos", o "Fizemos" do mapa, o "a fazer agora" que acabou); o ○ do
    cartão marca-a agora (fizemosAgora, que prefere o objetivo) e o ✓ desmarca.
@@ -2879,7 +2880,6 @@ function atrOndeEstou() {
    mesmo os de adultos) e nos Próximos. A vigia não os vê (não são marcações). */
 let OBJ_DIA = null;                               // o dia à vista no cartão (null: hoje)
 let OBJ_ABERTO = lsGet('dl_obj_aberto', true);    // o cartão aberto
-let OBJ_F = null;                                 // a folha aberta: { oid, id, dia, voltar }
 const eObjetivo = (i) => !!i.objetivo && !!i.entidade_id;
 const objetivosDe = (dia) => PLANO.filter((i) => eObjetivo(i) && i.dia === dia);
 // Feito: o item que diz que essa atração ficou feita nesse dia (ou null).
@@ -2940,15 +2940,15 @@ function objCartaoHtml(D) {
       + `<button type="button" class="lnk" onclick="objEsquecer()">Esquecer</button></span></div>`;
   }
   if (!xs.length) {
-    html += `<p class="ob-dica">${eHoje ? 'O que querem fazer hoje?' : `O que querem fazer ${objDiaTxt(dia, hoje)}?`} Escolham atrações e espetáculos, `
-      + 'com hora ou sem: no ＋ aqui em baixo, ou na folha de cada um (🎯 Objetivo do dia).</p>';
+    html += `<p class="ob-dica">${eHoje ? 'O que querem fazer hoje?' : `O que querem fazer ${objDiaTxt(dia, hoje)}?`} Escolham no ＋ aqui em baixo, `
+      + 'ou no botão 🎯 Objetivo da folha de cada um. A hora é opcional.</p>';
   } else {
     html += comHora.map((x) => objLinhaHtml(x, D, dia)).join('');
     if (semHora.length) html += (comHora.length ? '<h5 class="ob-h">Quando der</h5>' : '') + semHora.map((x) => objLinhaHtml(x, D, dia)).join('');
     if (feitos.length) html += `<h5 class="ob-h">✓ Feitos</h5>` + feitos.map((x) => objLinhaHtml(x, D, dia)).join('');
     if (!porFazer.length) html += `<p class="ob-dica ob-tudo">🎉 Tudo feito${eHoje ? ' hoje' : ''}!</p>`;
   }
-  html += `<div class="ob-bts"><button type="button" class="btn-sec ob-mais" onclick="abrirObjetivo(null, null, '${dia}')">＋ Objetivo</button></div></details>`;
+  html += `<div class="ob-bts"><button type="button" class="btn-sec ob-mais" onclick="abrirObjEscolher('${dia}')">＋ Objetivos</button></div></details>`;
   return html;
 }
 
@@ -3001,7 +3001,7 @@ function objLinhaHtml(x, D, dia) {
   return `<div class="px ob${x.feito ? ' feito' : ''}${eHoje && x.m != null && !x.feito && x.m - D.ag <= 30 && x.m - D.ag >= -10 ? ' ja' : ''}" `
     + `onclick="abrirEntidade('${id}')">${ck}${hora}<div class="px-tx"><b>${e && e.entityType === 'SHOW' ? '🎭 ' : ''}${esc(nome)} ${elaDe(id)}</b>`
     + (l1.length ? `<small>${l1.join(' · ')}</small>` : '') + (l2.length ? `<small class="pr-ape">${l2.join(' · ')}</small>` : '')
-    + `</div><button type="button" class="ob-ed" aria-label="Mudar" onclick="event.stopPropagation();abrirObjetivo(${o.id})">✏️</button></div>`;
+    + '</div></div>';
 }
 
 // O ○ do cartão: marca feita agora (só hoje); o ✓ desmarca (todos os dessa
@@ -3047,128 +3047,190 @@ async function objEsquecer() {
   } catch (err) { toast('Não apagou: ' + err.message, 1); }
 }
 
-// A folha: o quê (se não veio de uma atração), o dia e a hora (se quiserem).
-// oid: mudar um; entId: da folha dessa atração (voltar: o "‹" regressa lá);
-// dia: o dia por defeito (o do cartão).
-function abrirObjetivo(oid, entId, dia, voltar) {
-  const a = agoraEm(TZ), dias = objDias();
-  const o = oid ? PLANO.find((x) => x.id === oid) : null;
-  if (oid && !o) return;
-  const id = o ? o.entidade_id : entId || null;
-  const e = id ? ENT.get(id) : null;
-  const ds = o && !dias.includes(o.dia) ? [o.dia, ...dias] : dias;
-  if (!ds.length) { toast('A viagem já acabou 🙂'); return; }
-  const tem = (d) => !!id && objetivosDe(d).some((x) => x.entidade_id === id);
-  const d0 = o ? o.dia : dia && ds.includes(dia) && !tem(dia) ? dia : ds.find((d) => !tem(d)) || ds[0];
-  OBJ_F = { oid: o ? o.id : null, id, dia: d0, voltar: !!voltar && !!id };
-  const nomes = id ? [] : [...new Set([...ENT.values()].filter(atrDoTipo).map((x) => x.name))].sort((x, y) => nomeOrdem(x).localeCompare(nomeOrdem(y)));
-  const qual = id
-    ? `<p class="ob-f-nome"><b>${esc(e ? e.name : o ? o.titulo : '')} ${elaDe(id)}</b>${e ? `<small>${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo' : 'atração'}</small>` : ''}</p>`
-    : `<div class="campo"><label>O quê</label><input id="ob-titulo" list="ob-nomes" placeholder="Ex.: Peter Pan's Flight" autocomplete="off" oninput="objFormEnt()">
-      <datalist id="ob-nomes">${nomes.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>`;
-  abrirFolha(`<h3>🎯 ${o ? 'Objetivo do dia' : 'Novo objetivo do dia'}</h3>${qual}
-    <div class="campo"><label>Dia</label><div class="seg mini ob-dias" id="ob-dias">${ds.map((d) =>
-      `<button type="button" data-d="${d}" class="${d === d0 ? 'on' : ''}" onclick="objFormDia('${d}')">${d === a.data ? 'Hoje' : d === diaSeguinte(a.data) ? 'Amanhã' : diaCurto(d)}</button>`).join('')}</div></div>
-    <div class="campo"><label>Hora (se quiserem)</label><div class="ob-f-hora"><input id="ob-hora" type="time" value="${esc(hhmm(o?.hora))}">
-      <button type="button" class="btn-sec" onclick="$('ob-hora').value=''">Sem hora</button></div></div>
-    <div id="ob-info" class="ob-f-info"></div>
-    <div class="botoes">${o ? `<button type="button" class="btn-apagar" onclick="objApagar(${o.id})">Tirar</button>` : ''}
-      <button type="button" class="btn-sec" onclick="${OBJ_F.voltar ? `abrirEntidade('${id}')` : 'fecharFolha()'}">${OBJ_F.voltar ? '‹ Voltar' : 'Cancelar'}</button>
-      <button type="button" class="btn-pri" onclick="objGuardar()">Guardar</button></div>`);
-  objFormInfo();
-  if (!id) setTimeout(() => $('ob-titulo')?.focus(), 250);
+// ── na folha da atração: o botão "Objetivo" e o painel ──
+// Um objetivo não é uma marcação: o botão liga e desliga num toque o objetivo
+// do dia base (hoje; antes da viagem, o 1.º dia), como a ★. Por baixo dos
+// botões, enquanto é objetivo nalgum dia que falta, o painel (#ent-obj): os
+// dias (cada um liga e desliga) e, para cada dia, a hora, opcional, e só as
+// que existem: num espetáculo, as sessões desse dia (hoje, as que ainda vêm);
+// numa atração, uma hora dentro do horário em que está aberta. Hora livre só
+// quando não se sabe o horário (sessões ainda não publicadas, ou sem horário).
+const OBJ_OCUP = new Set();                       // `${id}|${dia}` a gravar (dois toques não fazem dois)
+const objDiaBase = () => { const d = objDias(), h = agoraEm(TZ).data; return d.includes(h) ? h : d[0] || null; };
+const objDe = (id, dia) => PLANO.find((o) => eObjetivo(o) && o.entidade_id === id && o.dia === dia) || null;
+const objDiaRot = (d, hoje) => (d === hoje ? 'Hoje' : d === diaSeguinte(hoje) ? 'Amanhã' : diaCurto(d));
+function objBotaoHtml(id) {
+  const b = objDiaBase();
+  if (!b) return '';
+  const on = !!objDe(id, b);
+  return `<button type="button" id="ent-obj-bt" class="ea obj${on ? ' on' : ''}" aria-pressed="${on}" onclick="objAlternar('${id}')">${ic('alvo')}<span>Objetivo</span></button>`;
 }
-function objFormEnt() {
-  if (!OBJ_F || OBJ_F.oid) return;
-  const n = semAcento($('ob-titulo')?.value.trim());
-  const e = n ? [...ENT.values()].find((x) => atrDoTipo(x) && semAcento(x.name) === n) : null;
-  if ((e ? e.id : null) === OBJ_F.id) return;
-  OBJ_F.id = e ? e.id : null;
-  objFormInfo();
+function objPainelHtml(id) {
+  const e = ENT.get(id), dias = objDias();
+  if (!e || !dias.length) return '';
+  const hoje = agoraEm(TZ).data;
+  const objs = dias.map((d) => objDe(id, d)).filter(Boolean);
+  if (!objs.length) return '';
+  return `<div class="ent-obj"><div class="eo-cab"><b>${ic('alvo')}Objetivo</b><span class="eo-dias">${dias.map((d) => {
+    const on = !!objDe(id, d);
+    return `<button type="button" class="eo-d${on ? ' on' : ''}" aria-pressed="${on}" onclick="objPor('${id}', '${d}', ${!on})">${objDiaRot(d, hoje)}</button>`;
+  }).join('')}</span></div>${objs.map((o) => objHorasHtml(e, o, hoje, objs.length > 1)).join('')}</div>`;
 }
-function objFormDia(d) {
-  if (!OBJ_F) return;
-  OBJ_F.dia = d;
-  document.querySelectorAll('#ob-dias button').forEach((b) => b.classList.toggle('on', b.dataset.d === d));
-  objFormInfo();
+// Quando uma atração está aberta num dia: o horário dela (HORAS) ou, sem ele,
+// o do parque (SCHED, com o Extra Magic Time). null: não se sabe.
+function objJanela(e, dia) {
+  const h = HORAS.m[e.id]?.[dia];
+  if (h && h.a && h.f) return { a: hhmm(h.a), f: hhmm(h.f), dela: true };
+  const p = SCHED[e.parque]?.[dia];
+  return p && p.abre && p.fecha ? { a: hhmm(p.emAbre || p.abre), f: hhmm(p.fecha), dela: false } : null;
 }
-function objFormHora(h) { const i = $('ob-hora'); if (i) i.value = h; }
-// Por baixo: as sessões desse dia (num toque) ou o horário da atração.
-function objFormInfo() {
-  const el = $('ob-info');
-  if (!el || !OBJ_F) return;
-  const { id, dia, oid } = OBJ_F, e = id ? ENT.get(id) : null;
-  if (!e) { el.innerHTML = ''; return; }
-  const a = agoraEm(TZ);
-  let html = '';
-  if (!oid && objetivosDe(dia).some((x) => x.entidade_id === id)) html += '<p class="mu pequeno">Já está nos objetivos desse dia: guardar muda-lhe a hora.</p>';
+// A hora de um objetivo: "Quando der" ou uma das que existem nesse dia.
+function objHorasHtml(e, o, hoje, comDia) {
+  const dia = o.dia, h = o.hora ? hhmm(o.hora) : null, a = agoraEm(TZ);
+  const rot = comDia ? `<b class="eo-qd">${objDiaRot(dia, hoje)}</b>` : '';
+  const feito = objFeitoIt(o);
+  if (feito) return `<div class="eo-h">${rot}<span class="ok-txt">✓ Feito ${esc(feitoTxt(feito, dia))}</span></div>`;
+  const ch = (v, t, on) => `<button type="button" class="eo-c${on ? ' on' : ''}" onclick="objHora(${o.id}, ${v ? `'${v}'` : 'null'})">${t}</button>`;
+  const livre = (min, max) => `<label class="eo-tl">ou às <input type="time" class="eo-t${h ? ' on' : ''}" value="${h || ''}"${min ? ` min="${min}"` : ''}${max ? ` max="${max}"` : ''} onchange="objHoraLivre(${o.id}, this)"></label>`;
+  let opc = ch(null, 'Quando der', !h), nota = '';
   if (e.entityType === 'SHOW') {
-    const s = proxSessoes(e, dia).filter((t) => dia !== a.data || hm2min(t) >= a.min - PROX_JA);
-    html += s.length ? `<div class="px-agora ob-sess"><small>Sessões ${dia === a.data ? 'hoje' : objDiaTxt(dia, a.data)}:</small>${s.map((t) =>
-      `<button type="button" class="px-ch" onclick="objFormHora('${hhmm(t)}')">${h0(t)}</button>`).join('')}</div>`
-      : `<p class="mu pequeno">🎭 Ainda não há sessões publicadas para ${dia === a.data ? 'o resto de hoje' : 'esse dia'}.</p>`;
-  } else {
-    const h = HORAS.m[id]?.[dia];
-    html += h && h.a && h.f ? `<p class="mu pequeno">Aberta ${objDiaTxt(dia, a.data)}: ${h0(h.a)}–${h0(h.f)}</p>` : '';
-  }
-  el.innerHTML = html;
-}
-async function objGuardar() {
-  const F = OBJ_F;
-  if (!F) return;
-  if (!F.id) { objFormEnt(); if (!F.id) { toast('Escolham uma atração ou espetáculo da lista.', 1); return; } }
-  const a = agoraEm(TZ), hora = $('ob-hora').value || null;
-  if (hora && F.dia === a.data && hm2min(hora) < a.min - 5 && !confirm('Essa hora já passou hoje. Guardar na mesma?')) return;
-  const e = ENT.get(F.id), antes = F.oid ? PLANO.find((x) => x.id === F.oid) : null;
-  // A mesma atração já nesse dia: muda esse (não fica a dobrar).
-  const outro = objetivosDe(F.dia).find((x) => x.entidade_id === F.id && x.id !== F.oid);
-  // Um que já está feito não muda de dia (fica o registo de que o fizeram): o novo dia leva outro.
-  const mover = antes && !(antes.dia !== F.dia && feitaMao(antes));
-  const novo = { dia: F.dia, hora, fuso: TZ, titulo: e ? e.name : antes?.titulo, tipo: e ? (e.entityType === 'SHOW' ? 'espetaculo' : 'atracao') : antes?.tipo,
-    parque: e ? e.parque : antes?.parque, entidade_id: F.id, objetivo: true, nao_feito: false };
-  try {
-    if (outro) {
-      await sbReq('PATCH', `plano?id=eq.${outro.id}`, { hora, fuso: TZ }, { Prefer: 'return=minimal' });
-      Object.assign(outro, { hora, fuso: TZ });
-      if (mover) {      // (o que se estava a mudar passou a ser o outro)
-        await sbReq('DELETE', `plano?id=eq.${antes.id}`, undefined, { Prefer: 'return=minimal' });
-        PLANO = PLANO.filter((x) => x.id !== antes.id);
-      }
-    } else if (mover) {
-      const d = { dia: F.dia, hora, fuso: TZ, nao_feito: false };
-      await sbReq('PATCH', `plano?id=eq.${antes.id}`, d, { Prefer: 'return=minimal' });
-      Object.assign(antes, d);
+    const todas = proxSessoes(e, dia).map(hhmm);
+    if (todas.length) {
+      const s = dia === a.data ? todas.filter((t) => hm2min(t) >= a.min - PROX_JA) : todas;
+      const fora = h && !s.includes(h);
+      opc += [...new Set([...s, ...(fora ? [h] : [])])].sort().map((t) => ch(t, h0(t) + (t === h && fora ? ' ⚠️' : ''), t === h)).join('');
+      nota = fora ? `Às ${h0(h)} não há sessão${dia === a.data ? ' (ou já passou)' : ''}: escolham outra.`
+        : !s.length ? 'Hoje já não há mais sessões.' : 'Só as sessões desse dia.';
     } else {
-      const r = await sbReq('POST', 'plano', novo, { Prefer: 'return=representation' });
-      if (r && r[0]) PLANO.push(r[0]);
+      opc += livre();
+      nota = dia === a.data ? 'Sem sessões publicadas hoje.' : 'As sessões desse dia ainda não saíram.';
     }
-    ordenarPlano(); lsSet('dl_plano', PLANO);
-    const voltar = F.voltar;
-    toast(`🎯 ${e ? e.name : antes?.titulo || ''} · ${objDiaTxt(F.dia, a.data)}${hora ? ' às ' + h0(hora) : ''}`);
-    if (voltar) abrirEntidade(F.id); else fecharFolha();
-    OBJ_F = null;
-    renderAtual();
-  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+  } else {
+    const j = objJanela(e, dia);
+    opc += livre(j ? j.a : '', j ? j.f : '');
+    nota = j ? `${j.dela ? 'Aberta' : 'O parque está aberto'} das ${h0(j.a)} às ${h0(j.f)}${dia === a.data ? '' : ` (${objDiaRot(dia, hoje).toLowerCase()})`}.` : '';
+  }
+  return `<div class="eo-h">${rot}<div class="eo-cs">${opc}</div>${nota ? `<small>${nota}</small>` : ''}</div>`;
 }
-// Tirar dos objetivos. Um que já está feito fica (é o registo de que o
-// fizeram), só deixa de ser objetivo.
-async function objApagar(oid) {
+// A hora escrita (atração, ou espetáculo sem sessões conhecidas): dentro do
+// horário em que está aberta, e não no passado.
+function objHoraLivre(oid, el) {
   const o = PLANO.find((x) => x.id === oid);
-  if (!o || !confirm(`Tirar ${objNome(o)} dos objetivos de ${objDiaTxt(o.dia, agoraEm(TZ).data)}?`)) return;
-  const voltar = OBJ_F && OBJ_F.voltar;
+  if (!o) return;
+  const v = el.value;
+  if (!v) { objHora(oid, null); return; }
+  const e = ENT.get(o.entidade_id), a = agoraEm(TZ), m = hm2min(v);
+  const j = e && e.entityType !== 'SHOW' ? objJanela(e, o.dia) : null;
+  let erro = '';
+  if (j) {
+    const ab = hm2min(j.a); let fe = hm2min(j.f); if (fe <= ab) fe += 1440;
+    if (m < ab || m > fe) erro = `Nesse dia ${j.dela ? 'está aberta' : 'o parque está aberto'} das ${h0(j.a)} às ${h0(j.f)}.`;
+  }
+  if (!erro && o.dia === a.data && m < a.min - 5) erro = 'Essa hora já passou.';
+  if (erro) { toast(erro, 1); el.value = o.hora ? hhmm(o.hora) : ''; return; }
+  objHora(oid, v);
+}
+async function objHora(oid, hora) {
+  const o = PLANO.find((x) => x.id === oid);
+  if (!o) return;
+  if ((o.hora ? hhmm(o.hora) : null) === hora) return;
+  // (logo no ecrã; se não gravar, volta ao que era)
+  const antes = { hora: o.hora, fuso: o.fuso, nao_feito: o.nao_feito };
+  Object.assign(o, { hora, fuso: TZ, nao_feito: false });
+  objRefrescar(o.entidade_id);
   try {
-    if (feitaMao(o)) {
-      await sbReq('PATCH', `plano?id=eq.${oid}`, { objetivo: false }, { Prefer: 'return=minimal' });
+    await sbReq('PATCH', `plano?id=eq.${oid}`, { hora, fuso: TZ, nao_feito: false }, { Prefer: 'return=minimal' });
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+  } catch (err) { Object.assign(o, antes); objRefrescar(o.entidade_id); toast('Não gravou: ' + err.message, 1); }
+}
+// Pôr (sim) ou tirar um objetivo de um dia. Tirar um já feito só lhe tira o
+// `objetivo` (fica o registo de que o fizeram). Devolve se gravou.
+async function objPor(id, dia, sim) {
+  const k = id + '|' + dia;
+  if (OBJ_OCUP.has(k)) return false;
+  const e = ENT.get(id), o = objDe(id, dia);
+  if (sim === !!o || (sim && !e)) { objRefrescar(id); return false; }
+  OBJ_OCUP.add(k);
+  try {
+    if (sim) {
+      const r = await sbReq('POST', 'plano', { dia, hora: null, fuso: TZ, titulo: e.name, tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao',
+        parque: e.parque, entidade_id: id, objetivo: true }, { Prefer: 'return=representation' });
+      if (r && r[0]) PLANO.push(r[0]);
+    } else if (feitaMao(o)) {
+      await sbReq('PATCH', `plano?id=eq.${o.id}`, { objetivo: false }, { Prefer: 'return=minimal' });
       o.objetivo = false;
     } else {
-      await sbReq('DELETE', `plano?id=eq.${oid}`, undefined, { Prefer: 'return=minimal' });
-      PLANO = PLANO.filter((x) => x.id !== oid);
+      await sbReq('DELETE', `plano?id=eq.${o.id}`, undefined, { Prefer: 'return=minimal' });
+      PLANO = PLANO.filter((x) => x.id !== o.id);
     }
-    lsSet('dl_plano', PLANO);
-    OBJ_F = null;
-    if (voltar) abrirEntidade(o.entidade_id); else fecharFolha();
-    renderAtual();
-  } catch (err) { toast('Não apagou: ' + err.message, 1); }
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    return true;
+  } catch (err) { toast('Não gravou: ' + err.message, 1); return false; }
+  finally { OBJ_OCUP.delete(k); objRefrescar(id); }
+}
+// O botão da folha: o objetivo do dia base, num toque.
+async function objAlternar(id) {
+  const d = objDiaBase();
+  if (!d) return;
+  const sim = !objDe(id, d), quando = objDiaTxt(d, agoraEm(TZ).data);
+  if (await objPor(id, d, sim)) toast(sim ? `🎯 ${ENT.get(id)?.name || ''} · objetivo de ${quando}` : `Saiu dos objetivos de ${quando}`);
+}
+// Depois de mudar: a folha aberta (a desta atração, ou a de escolher) e o ecrã por baixo.
+function objRefrescar(id) {
+  if ($('ent-fav')?.dataset.id === id) {
+    const p = $('ent-obj');
+    if (p) p.innerHTML = objPainelHtml(id);
+    const b = $('ent-obj-bt');
+    if (b) b.outerHTML = objBotaoHtml(id);
+  }
+  if ($('oe-lista')) objEscLista();
+  if (TAB === 'atr') atrLista();
+  else if (TAB === 'mapa') atrMapaDesenhar();
+  else if (TAB === 'prox') proxLista();
+}
+
+// ── escolher os objetivos de um dia (o "＋ Objetivos" do cartão) ──
+// Uma lista de todas (os dois parques), para ir tocando: cada toque põe ou
+// tira o objetivo desse dia, "quando der" (a hora escolhe-se na folha de cada
+// uma). Com a procura e os filtros ★ Favoritas · 👧 Para ela · 🎭 Espetáculos.
+const OE = { dia: null, f: 'todas', q: '' };
+function abrirObjEscolher(dia) {
+  const d = objDias();
+  OE.dia = d.includes(dia) ? dia : objDiaBase(); OE.q = '';
+  if (!OE.dia) return;
+  abrirFolha(`<div class="oe-cab"><h3>🎯 Objetivos</h3><button type="button" class="btn-sec oe-ok" onclick="fecharFolha()">Feito</button></div>
+    <p class="mu pequeno oe-dica">Toquem no que querem fazer. A hora, se quiserem, escolhe-se depois na folha de cada um.</p>
+    <div id="oe-dias"></div>
+    <input id="oe-q" class="atr-q" type="search" placeholder="Procurar atração ou espetáculo…" autocomplete="off" oninput="OE.q=this.value;objEscLista()">
+    <div class="chips atr-chips" id="oe-f"></div>
+    <div id="oe-lista" class="oe-lista"></div>`);
+  objEscLista();
+}
+function objEscDia(d) { OE.dia = d; OBJ_DIA = d; objEscLista(); if (TAB === 'atr') atrLista(); }
+function objEscFiltro(f) { OE.f = f; objEscLista(); }
+function objEscLista() {
+  const el = $('oe-lista');
+  if (!el || !OE.dia) return;
+  const hoje = agoraEm(TZ).data, dia = OE.dia, q = semAcento(OE.q.trim());
+  $('oe-dias').innerHTML = `<div class="seg mini ob-dias">${objDias().map((d) => {
+    const n = objetivosDe(d).length;
+    return `<button type="button" class="${d === dia ? 'on' : ''}" onclick="objEscDia('${d}')">${objDiaRot(d, hoje)}${n ? ` <small>${n}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+  $('oe-f').innerHTML = [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['shows', '🎭 Espetáculos']]
+    .map(([f, t]) => `<button type="button" class="chip${OE.f === f ? ' on' : ''}" onclick="objEscFiltro('${f}')">${t}</button>`).join('');
+  const vistos = new Set();
+  const lst = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)))
+    .filter((e) => e && atrDoTipo(e) && !vistos.has(e.id) && vistos.add(e.id))
+    .filter((e) => (OE.f !== 'fav' || FAVS.has(e.id)) && (OE.f !== 'ela' || (elaDe(e.id) && elaPode(e)))
+      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || semAcento(e.name).includes(q)))
+    .sort((x, y) => nomeOrdem(x.name).localeCompare(nomeOrdem(y.name)));
+  el.innerHTML = lst.map((e) => {
+    const o = objDe(e.id, dia), f = o && objFeitoIt(o);
+    const sub = [e.entityType === 'SHOW' ? '🎭 espetáculo' : '', PARQUES[e.parque]?.curto, FAVS.has(e.id) ? '★' : '',
+      o && o.hora ? `às ${h0(hhmm(o.hora))}` : '', f ? '✓ feito' : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="oe-it${o ? ' on' : ''}" aria-pressed="${!!o}" onclick="objPor('${e.id}', '${dia}', ${!o})">${fotoMini(e)}`
+      + `<span class="oe-tx"><b>${esc(e.name)} ${elaDe(e.id)}</b><small>${sub}</small></span><span class="oe-ck">${o ? '✓' : ''}</span></button>`;
+  }).join('') || `<div class="vazio">${(LIVE.dlp || []).length ? 'Nada com este filtro.' : 'Sem dados ainda. Puxa o ecrã para baixo para atualizar.'}</div>`;
 }
 
 /* ── ECRÃ PRÓXIMOS ───────────────────────────────────────────────────────

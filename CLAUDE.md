@@ -322,24 +322,35 @@ OBJETIVOS DO DIA de `app.js`.
   `espetaculo`, `entidade_id`; `hora` nula = "quando der"), **um por atração e
   dia** (guardar o mesmo outra vez muda o que lá está). Os itens do plano
   antigo continuam na tabela mas não contam.
-- Põem-se na folha da atração/espetáculo (o botão redondo "Objetivo", ícone
-  `alvo`, rosa se já é objetivo hoje; os que já há aparecem no registo,
-  `.el.obj`, "Objetivo: hoje às HH:MM", e abrem-se para mudar) ou no
-  "＋ Objetivo" do cartão (o nome pela lista, como nas marcações). A folha (`abrirObjetivo`): o
-  dia (hoje e os que faltam), a hora (opcional, "Sem hora"); num espetáculo,
-  as sessões desse dia num toque; numa atração, o horário desse dia.
+- **Não são marcações** (pedido: "quero marcar como objetivo do dia, mas não
+  tenho marcação"): põem-se num toque. Na folha da atração/espetáculo, o botão
+  redondo "Objetivo" (`objBotaoHtml`/`objAlternar`, ícone `alvo`) liga e
+  desliga o de hoje (antes da viagem, o 1.º dia), como a ★. No cartão, o
+  "＋ Objetivos" abre a lista de todas (`abrirObjEscolher`: os dois parques, a
+  procura e ★ Favoritas · 👧 Para ela · 🎭 Espetáculos, o dia em cima): cada
+  toque põe ou tira, "quando der".
+- **O dia e a hora** mudam-se no painel da folha (`#ent-obj`,
+  `objPainelHtml`, por baixo dos botões, só enquanto é objetivo nalgum dia que
+  falta): os dias (cada um liga e desliga) e, para cada um, a hora, opcional
+  e **só as que existem** (pedido: "se souberes o horário, só me devias deixar
+  escolher esses"): num espetáculo, as sessões desse dia (hoje, as que ainda
+  vêm; uma hora antiga que já não é sessão aparece com ⚠️); numa atração, uma
+  hora dentro de quando está aberta (`objJanela`: o horário dela, senão o do
+  parque com o Extra Magic Time; `objHoraLivre` recusa o resto e o passado).
+  Hora livre só sem horário conhecido (sessões ainda não publicadas).
 - **Feito** (`objFeitoIt`) = essa atração ficou marcada nesse dia (`feitaMao`
   de qualquer item dela nesse dia: o "✓ Já fizemos", o "Fizemos" do mapa, o "a
   fazer agora" que acabou). O `fizemosAgora` prefere o item do objetivo. O ○
   do cartão marca agora (só hoje); o ✓ desmarca todos os dessa atração nesse
-  dia. "Tirar" um já feito só lhe tira o `objetivo` (fica o registo).
+  dia. Tirar um já feito só lhe tira o `objetivo` (fica o registo).
 - **O cartão** (`objCartaoHtml`, em cima das Atrações, fora da pesquisa; aberto
   ou fechado em `dl_obj_aberto`, fechado mostra o próximo): o dia à vista
   (hoje; os outros que faltam num toque, com quantos têm), primeiro os com
   hora (pela hora: quanto falta, a fila ou "⚠️ não há sessão a essa hora", a
   pé e "saiam às", como nos Próximos), depois "Quando der" (do mais perto), no
   fim "✓ Feitos". Os que ficaram por fazer em dias que passaram (`objAtras`):
-  "➡ Passar para hoje" (sem hora) ou "Esquecer" (apaga).
+  "➡ Passar para hoje" (sem hora) ou "Esquecer" (apaga). Tocar numa linha
+  abre a folha (é lá que se muda a hora).
 - Os de hoje por fazer (`objHoje`): "🎯 Objetivo de hoje" na linha das
   Atrações e no balão do mapa; no mapa, anel dourado com 🎯 (aparecem mesmo os
   de adultos); nos Próximos, 🎯 no nome. A vigia não os vê (não são
