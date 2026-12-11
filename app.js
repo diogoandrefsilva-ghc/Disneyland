@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 22;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 23;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1867,9 +1867,10 @@ function abrirEntidade(id) {
   const fv = FAVS.has(id);
   const aq = aquiAtual(), pr = e.entityType === 'ATTRACTION' ? procuraRank()[id] : null;
   const viagem = DIAS.includes(hoje);
-  abrirFolha(`<div class="ent-cab"><h3>${esc(e.name)} ${elaDe(id)}</h3>
+  abrirFolha(`${fotoHero(e)}<div class="ent-cab"><h3>${esc(e.name)} ${elaDe(id)}</h3>
     <button type="button" id="ent-fav" data-id="${id}" class="ent-fav${fv ? ' on' : ''}" onclick="favAlternar('${id}')">${fv ? '★ Favorita' : '☆ Favorita'}</button></div>
     <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
+    ${descHtml(e)}
     ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b>${tip != null ? ` <span class="mu">· costuma ~${tip} min a esta hora</span>` : ''}</p>` : ''}
     ${pa && pa.price && pa.price.formatted ? `<p class="mu">Premier Access: ${esc(pa.price.formatted)}</p>` : ''}
     ${e.entityType === 'ATTRACTION' ? `<p class="ent-alt">${alturaHtml(e)}</p>` : ''}
@@ -2010,6 +2011,155 @@ function alturaPerguntar(id) {
   lsSet('dl_altura', ALTURA_ELA);
   if (id && ENT.has(id) && $('ent-fav')) abrirEntidade(id);
   if (comGps(TAB)) renderAtual();
+}
+
+// ── a foto e a descrição de cada uma ──
+// A api.themeparks.wiki não tem fotos nem descrições. As descrições são nossas,
+// à maneira da Disney (DESC, em descricoes.js: a terra, as etiquetas, quanto
+// dura, "bom saber"). As fotos são fotos livres da Wikimedia Commons, que a
+// app procura no telemóvel (os `q` de cada uma, por ordem, até um dar
+// resultados; no fim, o nome + "Disneyland Paris"): só JPEG, deitadas
+// primeiro, sem mapas, logótipos nem obras (FOTO_FORA). Guardam-se 3 semanas
+// em dl_fotos (até FOTO_MAX por atração); "🔄" passa à seguinte e, depois da
+// última, a nenhuma (fica o desenho: o emoji sobre a cor da terra), só neste
+// telemóvel (dl_fotos_esc). O crédito (autor · licença) leva à página da foto.
+// A lista pede as que faltam aos poucos (fotoPedir, 2 de cada vez); a folha,
+// logo. O service worker guarda as imagens (disneyland-fotos) para o parque.
+const FOTO_API = 'https://commons.wikimedia.org/w/api.php';
+const FOTO_DIAS = 21, FOTO_MAX = 6;
+const FOTO_FORA = /\b(map|plan|logo|sign|signs|ticket|billet|fastpass|construction|chantier|travaux|crane|grue|menu|parking|toilet|aerial|vue a[ée]rienne)\b/i;
+let FOTOS = lsGet('dl_fotos', {});              // id → { at, l: [{ u, a, lic, p }] }
+let FOTO_ESC = lsGet('dl_fotos_esc', {});       // id → a escolhida (índice; = l.length: sem foto)
+const _fotoPed = new Map(), _fotoErr = {}, _fotoFila = [];
+let _fotoAtivos = 0;
+const descs = () => (typeof DESC === 'object' ? DESC : {});
+const limparNome = (n) => String(n || '').replace(/[®™©*"“”]/g, '').replace(/,?\s*presented by .*$/i, '')
+  .replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
+// A descrição de uma (a de uma "Reserved viewing area: X" é a do espetáculo X).
+function infoDe(e) {
+  if (!e) return {};
+  const D = descs();
+  if (D[e.id]) return D[e.id];
+  const m = /^Reserved viewing area\s*:\s*(.+)$/i.exec(e.name || '');
+  if (m) {
+    const n = semAcento(limparNome(m[1]));
+    const b = [...ENT.values()].find((x) => x.id !== e.id && D[x.id] && semAcento(limparNome(x.name)) === n);
+    if (b) return { ...D[b.id], b: 'Zona reservada para ver o espetáculo, só para quem a reservou.' };
+  }
+  return {};
+}
+const terraDe = (e) => (typeof TERRAS === 'object' && TERRAS[infoDe(e).t]) || null;
+function fotoFundo(e) {
+  const t = terraDe(e), c = t ? [t[1], t[2]] : e.parque === 'daw' ? ['#3b2d6e', '#4f7fd0'] : ['#1d2b5c', '#3b2d6e'];
+  return `background:linear-gradient(135deg,${c[0]},${c[1]})`;
+}
+const fotoEmoji = (e) => infoDe(e).e || (e.entityType === 'SHOW' ? '🎭' : '🎢');
+const fotoFresca = (id) => !!FOTOS[id] && Date.now() - FOTOS[id].at < FOTO_DIAS * 864e5;
+function fotoDe(id) {
+  const l = FOTOS[id]?.l || [], k = FOTO_ESC[id] || 0;
+  return k < l.length ? l[k] : null;
+}
+// A pequena (a da lista): a miniatura de 250 px da mesma foto.
+const fotoPeq = (u) => String(u).replace(/\/\d+px-([^/]+)$/, '/250px-$1');
+const semHtml = (s) => (s ? (new DOMParser().parseFromString(String(s), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '');
+async function fotoProcurar(q) {
+  const u = FOTO_API + '?' + new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'search',
+    gsrsearch: q + ' filetype:bitmap', gsrnamespace: '6', gsrlimit: '15', prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata', iiextmetadatafilter: 'Artist|LicenseShortName', iiurlwidth: '960' });
+  const r = await fetchCom(u, 10000);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const d = await r.json();
+  const ps = Object.values(d.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
+  const l = [];
+  for (const p of ps) {
+    const ii = p.imageinfo?.[0];
+    if (!ii || ii.mime !== 'image/jpeg' || !(ii.width >= 600) || FOTO_FORA.test(semAcento(p.title))) continue;
+    const m = ii.extmetadata || {};
+    l.push({ u: ii.thumburl || ii.url, a: semHtml(m.Artist?.value), lic: semHtml(m.LicenseShortName?.value),
+      p: ii.descriptionurl, deitada: ii.width >= ii.height * 1.1 });
+  }
+  // As deitadas primeiro (ficam melhor no cabeçalho), pela ordem da pesquisa.
+  return [...l.filter((f) => f.deitada), ...l.filter((f) => !f.deitada)].slice(0, FOTO_MAX).map(({ deitada, ...f }) => f);
+}
+function fotoBuscar(id) {
+  if (fotoFresca(id)) return Promise.resolve(FOTOS[id]);
+  if (_fotoPed.has(id)) return _fotoPed.get(id);
+  const e = ENT.get(id);
+  if (!e || !navigator.onLine || Date.now() - (_fotoErr[id] || 0) < 5 * 60000) return Promise.resolve(FOTOS[id] || null);
+  const qs = [...new Set([...(infoDe(e).q || []), limparNome(e.name) + ' Disneyland Paris'])];
+  const p = (async () => {
+    let l = [];
+    for (const q of qs) { l = await fotoProcurar(q); if (l.length) break; }
+    FOTOS[id] = { at: Date.now(), l };
+    lsSet('dl_fotos', FOTOS);
+    return FOTOS[id];
+  })().catch(() => { _fotoErr[id] = Date.now(); return FOTOS[id] || null; })
+    .finally(() => _fotoPed.delete(id));
+  _fotoPed.set(id, p);
+  return p;
+}
+// Para a lista: aos poucos, 2 de cada vez.
+function fotoPedir(id) {
+  if (fotoFresca(id) || _fotoPed.has(id) || _fotoFila.includes(id) || Date.now() - (_fotoErr[id] || 0) < 5 * 60000) return;
+  _fotoFila.push(id);
+  fotoBomba();
+}
+function fotoBomba() {
+  while (_fotoAtivos < 2 && _fotoFila.length) {
+    const id = _fotoFila.shift();
+    _fotoAtivos++;
+    fotoBuscar(id).then(() => fotoMostrar(id)).finally(() => { _fotoAtivos--; setTimeout(fotoBomba, 200); });
+  }
+}
+const fotoImg = (u, alt) => `<img src="${esc(u)}" alt="${esc(alt || '')}" decoding="async" crossorigin="anonymous" onerror="this.remove()">`;
+// A miniatura da linha: o desenho e, por cima, a foto (se a houver).
+function fotoMini(e) {
+  if (!fotoFresca(e.id)) fotoPedir(e.id);
+  const f = fotoDe(e.id);
+  return `<span class="atr-img" data-foto="${e.id}" style="${fotoFundo(e)}" aria-hidden="true"><i>${fotoEmoji(e)}</i>`
+    + (f ? fotoImg(fotoPeq(f.u)).replace('<img ', '<img loading="lazy" ') : '') + '</span>';
+}
+// O cabeçalho da folha: a foto grande, a terra, o crédito e o 🔄.
+function fotoHeroIn(e) {
+  const f = fotoDe(e.id), n = FOTOS[e.id]?.l?.length || 0, t = terraDe(e);
+  return `<i>${fotoEmoji(e)}</i>` + (f ? fotoImg(f.u, e.name) : '')
+    + `<span class="eh-onde">📍 ${esc(t ? t[0] : PARQUES[e.parque]?.nome || '')}</span>`
+    + (f ? `<a class="eh-cred" href="${esc(f.p)}" target="_blank" rel="noopener">📷 ${esc([f.a, f.lic].filter(Boolean).join(' · ') || 'Wikimedia Commons')}</a>` : '')
+    + (n ? `<button type="button" class="eh-outra" aria-label="Outra foto" onclick="fotoOutra('${e.id}')">🔄</button>` : '');
+}
+function fotoHero(e) {
+  if (!fotoFresca(e.id)) fotoBuscar(e.id).then(() => fotoMostrar(e.id));
+  return `<div class="ent-hero" data-fotog="${e.id}" style="${fotoFundo(e)}">${fotoHeroIn(e)}</div>`;
+}
+// Chegou (ou mudou) a foto: troca-a onde está à vista, sem redesenhar o ecrã.
+function fotoMostrar(id) {
+  const e = ENT.get(id);
+  if (!e) return;
+  const f = fotoDe(id);
+  document.querySelectorAll(`.atr-img[data-foto="${id}"]`).forEach((el) => {
+    el.querySelector('img')?.remove();
+    if (f) el.insertAdjacentHTML('beforeend', fotoImg(fotoPeq(f.u)));
+  });
+  const g = document.querySelector(`[data-fotog="${id}"]`);
+  if (g) g.innerHTML = fotoHeroIn(e);
+}
+function fotoOutra(id) {
+  const n = FOTOS[id]?.l?.length || 0;
+  if (!n) return;
+  FOTO_ESC[id] = ((FOTO_ESC[id] || 0) + 1) % (n + 1);
+  lsSet('dl_fotos_esc', FOTO_ESC);
+  fotoMostrar(id);
+  toast(FOTO_ESC[id] < n ? `Foto ${FOTO_ESC[id] + 1} de ${n}` : 'Sem foto · 🔄 volta à primeira');
+}
+// A descrição na folha: as etiquetas, quanto dura, o texto e o "bom saber".
+function descHtml(e) {
+  const i = infoDe(e);
+  if (!i.d) return '';
+  const G = typeof GENEROS === 'object' ? GENEROS : {};
+  const tags = String(i.g || '').split(' ').filter((g) => G[g]).map((g) => `<span>${G[g]}</span>`);
+  if (i.m) tags.push(`<span>⌛ dura ~${i.m} min</span>`);
+  return `<div class="ent-desc">${tags.length ? `<div class="ed-tags">${tags.join('')}</div>` : ''}<p>${esc(i.d)}</p>`
+    + (i.b ? `<p class="ed-bom">💡 ${esc(i.b)}</p>` : '') + '</div>';
 }
 
 // ── a procura: a classificação que há ──
@@ -2378,7 +2528,7 @@ function atrLinha(x, D) {
     feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
-  return `<div class="lv atr${at ? '' : ' show'}${feitas.length ? ' feita' : ''}${x.aqui ? ' aqui' : ''}${x.disp ? '' : ' acabou'}" onclick="abrirEntidade('${e.id}')">` + btnFav(e.id, x.fav)
+  return `<div class="lv atr${at ? '' : ' show'}${feitas.length ? ' feita' : ''}${x.aqui ? ' aqui' : ''}${x.disp ? '' : ' acabou'}" onclick="abrirEntidade('${e.id}')">` + btnFav(e.id, x.fav) + fotoMini(e)
     + `<div class="lv-tx"><b>${esc(e.name)} ${x.ela}</b>`
     + (l1 ? `<small class="dist${ATR_O === 'perto' ? ' forte' : ''}">${l1}</small>` : '')
     + (l2 ? `<small>${l2}</small>` : '') + l3 + `</div>${dir}</div>`;
