@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 24;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 25;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1189,6 +1189,7 @@ const IC = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   foto: '<path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M19 3v4.5h-4.5M5 21v-4.5h4.5"/>',
   pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  alvo: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
   garfo: '<path d="M7 3v8M4 3v5a3 3 0 0 0 6 0V3M7 11v10M17 21V3c-2.5 1.5-3.5 4-3.5 7.5V13H17"/>',
 };
 const ic = (n, c = '') => `<svg class="ic${c ? ' ' + c : ''}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
@@ -1918,6 +1919,7 @@ function abrirEntidade(id) {
     q ? `<button type="button" class="ea" onclick="atrVerNoMapa('${id}')">${ic('mapa')}<span>No mapa</span></button>` : '',
     `<button type="button" id="ent-fav" data-id="${id}" class="ea fav${fv ? ' on' : ''}" aria-pressed="${fv}" onclick="favAlternar('${id}')">${ic('estrela')}<span>Favorita</span></button>`,
     viagem ? `<button type="button" class="ea" onclick="abrirMarcacao(null, '${id}')">${ic('sino')}<span>Marcação</span></button>` : '',
+    objBotaoHtml(id),
   ].join('');
   // os pormenores
   const chips = (l, dia) => l.map((h) => `<i${dia !== hoje ? '' : h === prox ? ' class="prox"' : hm2min(h) < a.min - 5 ? ' class="ja"' : ''}>${h0(h)}</i>`).join('');
@@ -1952,6 +1954,7 @@ function abrirEntidade(id) {
     ${fotoHero(e)}
     ${stats}
     ${acoes ? `<div class="ent-acoes">${acoes}</div>` : ''}
+    <div id="ent-obj">${objPainelHtml(id)}</div>
     ${descHtml(e)}
     ${lin ? `<div class="ent-lista">${lin}</div>` : ''}
     ${reg ? `<div class="ent-lista">${reg}</div>` : ''}
@@ -1968,9 +1971,10 @@ async function fizemosAgora(id, desde, op = {}) {
   const quando = new Date(desde || Date.now()).toISOString(), hm = hmLocal(quando, TZ);
   const dur = !op.auto && desde && Date.now() - desde > 60000 ? Math.round((Date.now() - desde) / 60000) : null;
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
-  // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora)
+  // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora;
+  // o 🎯 objetivo de hoje, se há, primeiro)
   const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito)
-    .sort((x, y) => dist(x) - dist(y))[0];
+    .sort((x, y) => (!!y.objetivo - !!x.objetivo) || (dist(x) - dist(y)))[0];
   try {
     if (it) {
       await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando, nao_feito: false }, { Prefer: 'return=minimal' });
@@ -2375,13 +2379,13 @@ function deAdultos(e) {
 function atrDados(op = {}) {
   const porEnt = planoPorEnt();
   const agora = agoraEm(TZ), ag = agora.min, hoje = agora.data;
-  const ref = atrRef(), rank = procuraRank(), aq = aquiAtual();
+  const ref = atrRef(), rank = procuraRank(), aq = aquiAtual(), objs = objHoje();
   const todas = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && atrDoTipo(e)));
   const lst = todas.map((e) => {
     const its = (porEnt.get(e.id) || []).slice().sort((a, b) => (a.dia + (a.hora || '')).localeCompare(b.dia + (b.hora || '')));
     if (!op.mapa && !atrPassa(e, its)) return null;
     const at = e.entityType === 'ATTRACTION';
-    if (op.mapa && at && e.id !== AM.ver && !FAVS.has(e.id) && !its.some(feitaMao) && deAdultos(e)) return null;
+    if (op.mapa && at && e.id !== AM.ver && !FAVS.has(e.id) && !objs.has(e.id) && !its.some(feitaMao) && deAdultos(e)) return null;
     const q = posEnt(e.id);
     // As sessões: as do /live; se ainda não as tiver, as do /schedule.
     let s = at ? [] : sessoesHoje(e);
@@ -2398,7 +2402,7 @@ function atrDados(op = {}) {
       t: at && opera ? esperaTipica(e.id, ag) : null,
       d: q ? metros(ref.p, q) : null,
       feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id),
-      alt: alturaDe(e), pr: rank[e.id] || null, aqui: !!aq && aq.id === e.id };
+      alt: alturaDe(e), pr: rank[e.id] || null, aqui: !!aq && aq.id === e.id, obj: objs.get(e.id) || null };
   }).filter(Boolean);
   const nm = (a, b) => nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
   const dd = (a, b) => (a.d ?? 1e9) - (b.d ?? 1e9);
@@ -2443,7 +2447,7 @@ function renderAtracoes() {
   if (ATR_F === 'ela') html += `<p class="atr-dica">👧 Calmas para 3 anos, e as de ❄️ Frozen e 👑 princesas. 📏 <button type="button" class="lnk" onclick="alturaPerguntar()">${ALTURA_ELA
     ? `Ela mede ${cmTxt(ALTURA_ELA)} ✏️` : 'Quanto mede ela?'}</button>${ALTURA_ELA ? ' (só as que ela pode)' : ''}</p>`;
   if (ATR_O === 'top') html += `<p class="atr-dica">🔥 As que têm mais fila nestes dias (a média das 10h às 18h): é onde a malta mais quer ir.</p>`;
-  html += '<div id="atr-aqui"></div><div id="atr-lista"></div>';
+  html += '<div id="atr-aqui"></div><div id="atr-obj"></div><div id="atr-lista"></div>';
   $('s-atr').innerHTML = html;
   atrLista();
   atrGeoAuto();
@@ -2472,6 +2476,9 @@ function atrLista() {
   atrRefPintar(D);
   const aqEl = $('atr-aqui');
   if (aqEl) aqEl.innerHTML = atrAquiHtml();
+  // 🎯 Os objetivos do dia (não a meio de uma pesquisa).
+  const obEl = $('atr-obj');
+  if (obEl) obEl.innerHTML = ATR_PROC || ATR_Q ? '' : objCartaoHtml(D);
   const linhas = (l) => `<div class="lista">${l.map((x) => atrLinha(x, D)).join('')}</div>`;
   let html = '';
   if (ATR_O === 'az') {
@@ -2539,6 +2546,7 @@ function atrLinha(x, D) {
   }
   const l3 = [
     x.aqui ? `<small class="aq">▶ A fazer agora · fica feita às ${h0(hmLocal(new Date(AQUI.fim).toISOString(), TZ))}</small>` : '',
+    x.obj ? `<small class="ob">🎯 Objetivo de hoje${x.obj.hora ? ' · às ' + h0(hhmm(x.obj.hora)) : ''}</small>` : '',
     feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
@@ -2599,7 +2607,7 @@ function mapaAltura() {
   if (M.map) M.map.invalidateSize();
 }
 window.addEventListener('resize', () => mapaAltura());
-const mapaDestaque = (x) => x.fav || x.feitas.length > 0 || x.aqui;
+const mapaDestaque = (x) => x.fav || x.feitas.length > 0 || x.aqui || !!x.obj;
 async function atrMapaMontar() {
   try { await garantirLeaflet(); } catch (e) {
     const sl = $('mapa-cheio');
@@ -2612,7 +2620,7 @@ async function atrMapaMontar() {
     AM.w = document.createElement('div');
     AM.w.className = 'mapa-w';
     AM.w.innerHTML = '<div class="mapa atr-mapa"></div>'
-      + '<div class="mapa-leg"><span><i class="lg-fav"></i>favoritas</span><span><i class="lg-feita"></i>já fizemos</span>'
+      + '<div class="mapa-leg"><span><i class="lg-fav"></i>favoritas · 🎯 objetivos</span><span><i class="lg-feita"></i>já fizemos</span>'
       + '<span><i class="lg-disc"></i>as outras</span></div><div class="mapa-bts">'
       + '<button type="button" aria-label="Ver todas" onclick="atrEnquadrar()">⤢</button>'
       + '<button type="button" aria-label="Onde estou" class="geo" onclick="atrOndeEstou()">📍</button></div>';
@@ -2667,14 +2675,16 @@ function atrMk(xs, D) {
   } else if (x.fut.length) { cls += ' show' + (hm2min(x.fut[0]) - D.ag <= 30 ? ' ja' : x.tarde ? ' tarde' : ''); txt = h0(x.fut[0]); }
   else if (x.disp) { cls += ' show'; txt = '🎭'; }
   else cls += ' fech';
-  // O anel: dourado se há uma favorita por fazer; senão verde (já fizemos).
-  if (xs.some((y) => y.fav && !y.feitas.length)) cls += ' fav';
+  // O anel: dourado se há uma favorita por fazer (ou um 🎯 objetivo de hoje);
+  // senão verde (já fizemos).
+  if (xs.some((y) => y.obj || (y.fav && !y.feitas.length))) cls += ' fav';
   else if (xs.some((y) => y.feitas.length)) cls += ' feita';
   if (aqui) cls += ' aqui';
-  const fav = xs.some((y) => y.fav), feita = xs.length === 1 && x.feitas.length;
+  const obj = xs.some((y) => y.obj);
+  const fav = xs.some((y) => y.fav), feita = xs.length === 1 && x.feitas.length && !obj;
   const ela = xs.map((y) => favDe(y.e.id)).find(Boolean) || (xs.some((y) => y.ela) ? '👧' : '');
   return `<div class="${cls}">${txt}${fav ? '<i class="st">★</i>' : ''}${ela ? `<i class="f">${ela}</i>` : ''}`
-    + (feita ? '<i class="ok">✓</i>' : '')
+    + (feita ? '<i class="ok">✓</i>' : '') + (obj ? '<i class="ob">🎯</i>' : '')
     + (xs.length > 1 ? `<i class="n">${xs.length}</i>` : '') + `<span class="nm">${esc(nome)}</span></div>`;
 }
 function atrPopup(xs, D) {
@@ -2695,9 +2705,10 @@ function atrPopup(xs, D) {
         : x.s.length ? 'Já não há mais sessões hoje' : x.disp ? 'Sem horário publicado' : 'Sem sessões hoje';
     }
     const feita = x.feitas.length ? `<small class="ap-m">✓ Já fizemos · ${x.feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '';
-    const podeFazer = !x.feitas.length && DIAS.includes(D.hoje);
+    const obj = x.obj ? `<small class="ap-ob">🎯 Objetivo de hoje${x.obj.hora ? ' · às ' + h0(hhmm(x.obj.hora)) : ''}</small>` : '';
+    const podeFazer = (!x.feitas.length || !!x.obj) && DIAS.includes(D.hoje);
     return `<div class="ap-it" onclick="abrirEntidade('${e.id}')"><div class="ap-cab"><b>${esc(e.name)} ${x.ela}</b>${btnFav(e.id, x.fav)}</div>`
-      + `<small>${est}</small>${x.d != null ? `<small>${aPeTxt(x.d)}</small>` : ''}${feita}`
+      + `<small>${est}</small>${x.d != null ? `<small>${aPeTxt(x.d)}</small>` : ''}${obj}${feita}`
       + `<div class="ap-bts"><span class="pp-abrir">Abrir ›</span><span>${podeFazer && !x.aqui
         ? `<button type="button" class="ap-fiz ap-aq" onclick="event.stopPropagation();aquiComecar('${e.id}')">▶ Agora</button>` : ''}${podeFazer
         ? `<button type="button" class="ap-fiz" onclick="event.stopPropagation();${x.aqui ? 'aquiAcabar()' : `fizemosAgora('${e.id}')`}">${x.aqui ? '✓ Acabámos' : '✓ Fizemos'}</button>` : ''}</span></div></div>`;
@@ -2729,8 +2740,8 @@ function atrMapaDesenhar(D) {
   const novos = {};
   AM.mk = {};
   for (const g of grupos) {
-    // A cara do grupo: uma favorita por fazer antes de uma feita; depois, a melhor.
-    const xs = g.xs.slice().sort((a, b) => (!!a.feitas.length - !!b.feitas.length) || atrMelhor(a, b));
+    // A cara do grupo: um objetivo de hoje, uma favorita por fazer antes de uma feita; depois, a melhor.
+    const xs = g.xs.slice().sort((a, b) => (!!b.obj - !!a.obj) || (!!a.feitas.length - !!b.feitas.length) || atrMelhor(a, b));
     const ids = xs.map((x) => x.e.id);
     const k = (g.d ? 'd:' : 'c:') + ids.slice().sort().join(',');
     const p = xs.length === 1 ? xs[0].q : [xs.reduce((s, x) => s + x.q[0], 0) / xs.length, xs.reduce((s, x) => s + x.q[1], 0) / xs.length];
@@ -2849,6 +2860,379 @@ function atrOndeEstou() {
   atrGeoIniciar(true);
 }
 
+/* ── OBJETIVOS DO DIA ────────────────────────────────────────────────────
+   O que querem fazer em cada dia (pedido depois de o plano ter saído): as
+   atrações e os espetáculos, cada um com hora ou sem. São itens de
+   disney.plano com `objetivo` (tipo atracao/espetaculo, `entidade_id`; `hora`
+   nula = "quando der"), um por atração e dia. Não são marcações: põem-se num
+   toque, no botão "Objetivo" da folha da atração (o de hoje) ou na lista do
+   "＋ Objetivos" do cartão (abrirObjEscolher); o dia e a hora (opcional, e só
+   as que existem: as sessões, ou dentro do horário) mudam-se no painel da
+   folha (objPainelHtml).
+   Feito = essa atração ficou marcada nesse dia (este item ou outro dela: o "✓
+   Já fizemos", o "Fizemos" do mapa, o "a fazer agora" que acabou); o ○ do
+   cartão marca-a agora (fizemosAgora, que prefere o objetivo) e o ✓ desmarca.
+   O cartão fica em cima das Atrações (objCartaoHtml): o dia à vista (hoje,
+   por defeito; os outros que faltam num toque), primeiro os com hora (pela
+   hora, com "saiam às"), depois "Quando der" (do mais perto), no fim os
+   feitos. Os que ficaram por fazer num dia que passou: "➡ Passar para hoje"
+   ou esquecê-los. Os de hoje por fazer têm o 🎯 na lista, no mapa (aparecem
+   mesmo os de adultos) e nos Próximos. A vigia não os vê (não são marcações). */
+let OBJ_DIA = null;                               // o dia à vista no cartão (null: hoje)
+let OBJ_ABERTO = lsGet('dl_obj_aberto', true);    // o cartão aberto
+const eObjetivo = (i) => !!i.objetivo && !!i.entidade_id;
+const objetivosDe = (dia) => PLANO.filter((i) => eObjetivo(i) && i.dia === dia);
+// Feito: o item que diz que essa atração ficou feita nesse dia (ou null).
+const objFeitoIt = (o) => PLANO.find((i) => i.entidade_id === o.entidade_id && i.dia === o.dia && feitaMao(i)) || null;
+// Os dias a que ainda se pode pôr um objetivo: hoje e os que faltam da viagem.
+const objDias = () => DIAS.filter((d) => d >= agoraEm(TZ).data);
+const objDiaTxt = (d, hoje) => (d === hoje ? 'hoje' : d === diaSeguinte(hoje) ? 'amanhã' : diaCurto(d).toLowerCase());
+const objNome = (o) => ENT.get(o.entidade_id)?.name || o.titulo;
+// Os de hoje ainda por fazer, por atração (a lista, o mapa e os Próximos).
+function objHoje() {
+  const m = new Map();
+  for (const o of objetivosDe(agoraEm(TZ).data)) if (!objFeitoIt(o)) m.set(o.entidade_id, o);
+  return m;
+}
+function objDiaVer() {
+  const d = objDias(), hoje = agoraEm(TZ).data;
+  if (OBJ_DIA && d.includes(OBJ_DIA)) return OBJ_DIA;
+  return d.includes(hoje) ? hoje : d[0] || null;
+}
+function objVerDia(d) { OBJ_DIA = d; atrLista(); }
+function objAbrir(v) { if (OBJ_ABERTO !== v) { OBJ_ABERTO = v; lsSet('dl_obj_aberto', v); } }
+// Os de dias que já passaram que ficaram por fazer (e que hoje não estão).
+function objAtras(hoje) {
+  const jaHoje = new Set(objetivosDe(hoje).map((o) => o.entidade_id));
+  const vistos = new Set();
+  return PLANO.filter((o) => eObjetivo(o) && o.dia < hoje && DIAS.includes(o.dia) && !objFeitoIt(o)
+    && !jaHoje.has(o.entidade_id) && !vistos.has(o.entidade_id) && vistos.add(o.entidade_id));
+}
+
+// O cartão (em cima das Atrações).
+function objCartaoHtml(D) {
+  const dia = objDiaVer();
+  if (!dia) return '';
+  const hoje = D.hoje, eHoje = dia === hoje;
+  const xs = objetivosDe(dia).map((o) => {
+    const q = posEnt(o.entidade_id);
+    return { o, e: ENT.get(o.entidade_id) || null, feito: objFeitoIt(o), m: o.hora ? hm2min(o.hora) : null, d: q && eHoje ? metros(D.ref.p, q) : null };
+  });
+  const nm = (a, b) => nomeOrdem(objNome(a.o)).localeCompare(nomeOrdem(objNome(b.o)));
+  const porFazer = xs.filter((x) => !x.feito);
+  const comHora = porFazer.filter((x) => x.m != null).sort((a, b) => (a.m - b.m) || nm(a, b));
+  const semHora = porFazer.filter((x) => x.m == null).sort((a, b) => ((a.d ?? 1e9) - (b.d ?? 1e9)) || nm(a, b));
+  const feitos = xs.filter((x) => x.feito).sort((a, b) => String(a.feito.feito_em || '').localeCompare(String(b.feito.feito_em || '')));
+  const prox = comHora.find((x) => !eHoje || x.m >= D.ag - 10) || semHora[0];
+  let html = `<details class="card obj"${OBJ_ABERTO ? ' open' : ''} ontoggle="objAbrir(this.open)"><summary>`
+    + `<b>🎯 Objetivos · ${objDiaTxt(dia, hoje)}</b>`
+    + (xs.length ? `<span class="ob-n${feitos.length ? '' : ' zero'}">${feitos.length}/${xs.length} ✓</span>` : '')
+    + `<span class="ob-prox">${prox ? `${prox.m != null ? `<b>${h0(hhmm(prox.o.hora))}</b> ` : ''}${esc(objNome(prox.o))}` : ''}</span></summary>`;
+  const dias = objDias();
+  if (dias.length > 1) html += `<div class="seg mini ob-dias">${dias.map((d) => {
+    const n = objetivosDe(d).length;
+    return `<button type="button" class="${d === dia ? 'on' : ''}" onclick="objVerDia('${d}')">${d === hoje ? 'Hoje' : d === diaSeguinte(hoje) ? 'Amanhã' : diaCurto(d)}${n ? ` <small>${n}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+  if (eHoje) {
+    const atras = objAtras(hoje);
+    if (atras.length) html += `<div class="ob-atras"><span>Ficou por fazer: <b>${atras.map((o) => esc(objNome(o))).join(', ')}</b></span>`
+      + `<span class="ob-atras-bts"><button type="button" class="btn-sec" onclick="objPassar()">➡ Passar para hoje</button>`
+      + `<button type="button" class="lnk" onclick="objEsquecer()">Esquecer</button></span></div>`;
+  }
+  if (!xs.length) {
+    html += `<p class="ob-dica">${eHoje ? 'O que querem fazer hoje?' : `O que querem fazer ${objDiaTxt(dia, hoje)}?`} Escolham no ＋ aqui em baixo, `
+      + 'ou no botão 🎯 Objetivo da folha de cada um. A hora é opcional.</p>';
+  } else {
+    html += comHora.map((x) => objLinhaHtml(x, D, dia)).join('');
+    if (semHora.length) html += (comHora.length ? '<h5 class="ob-h">Quando der</h5>' : '') + semHora.map((x) => objLinhaHtml(x, D, dia)).join('');
+    if (feitos.length) html += `<h5 class="ob-h">✓ Feitos</h5>` + feitos.map((x) => objLinhaHtml(x, D, dia)).join('');
+    if (!porFazer.length) html += `<p class="ob-dica ob-tudo">🎉 Tudo feito${eHoje ? ' hoje' : ''}!</p>`;
+  }
+  html += `<div class="ob-bts"><button type="button" class="btn-sec ob-mais" onclick="abrirObjEscolher('${dia}')">＋ Objetivos</button></div></details>`;
+  return html;
+}
+
+function objLinhaHtml(x, D, dia) {
+  const { o, e } = x, id = o.entidade_id, eHoje = dia === D.hoje;
+  const nome = objNome(o);
+  const ck = eHoje ? `<button type="button" class="ob-ck${x.feito ? ' on' : ''}" aria-label="${x.feito ? 'Afinal ainda não' : 'Já fizemos'}" `
+    + `onclick="event.stopPropagation();objCheck(${o.id})">${x.feito ? '✓' : ''}</button>` : '';
+  const hora = x.m != null ? `<span class="px-h">${h0(hhmm(o.hora))}</span>` : '';
+  const l1 = [], l2 = [];
+  if (x.feito) l1.push(`<i class="ok-txt">✓ Feito ${esc(feitoTxt(x.feito, dia))}</i>`);
+  else if (!e) l1.push('sem dados ao vivo agora');
+  else {
+    const at = e.entityType === 'ATTRACTION', h = HORAS.m[id]?.[dia];
+    const s = proxSessoes(e, dia);
+    if (eHoje) {
+      const falta = x.m != null ? x.m - D.ag : null;
+      if (falta != null) l1.push(falta > 0 ? faltaTxt(falta) : falta >= -10 ? '<i class="px-mau">é agora</i>' : `era às ${h0(hhmm(o.hora))}`);
+      if (at) {
+        const w = e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null;
+        l1.push(e.status === 'OPERATING' ? (w != null ? `<i class="c-${corEspera(w)}">${w} min de fila</i>` : 'a funcionar')
+          : e.status === 'DOWN' ? '<i class="c-longa">parada agora</i>' : e.status === 'REFURBISHMENT' ? 'em obras'
+          : 'fechada' + (h && h.a && D.ag < hm2min(h.a) ? ` · abre às ${h0(h.a)}` : ''));
+        if (e.status === 'OPERATING' && h && h.f && hm2min(h.f) - D.ag <= 90) l1.push(`<i class="px-mau">fecha às ${h0(h.f)}</i>`);
+      } else {
+        const fut = s.filter((t) => hm2min(t) >= D.ag - PROX_JA);
+        if (x.m != null && s.length && !s.some((t) => Math.abs(hm2min(t) - x.m) <= 10)) l1.push('<i class="px-mau">⚠️ não há sessão a essa hora</i>');
+        if (x.m == null || falta < -10) l1.push(fut.length ? `próxima <b>${h0(fut[0])}</b>${x.m == null ? ' · ' + faltaTxt(hm2min(fut[0]) - D.ag) : ''}`
+          : s.length ? 'já não há mais sessões hoje' : 'sem sessões publicadas hoje');
+      }
+      // A pé, e a hora de sair (com 5 min de folga) para o que tem hora.
+      if (x.d != null) {
+        const min = minutosAPe(x.d);
+        l2.push(aPeTxt(x.d));
+        const m = x.m != null && falta >= 0 ? x.m : null;
+        if (AQUI && AQUI.id === id) l2.push('<i class="px-sair">▶ estão lá</i>');
+        else if (m != null && falta < min) l2.push('<i class="px-mau">já não chegam a tempo</i>');
+        else if (m != null && m - min - 5 <= D.ag) l2.push('<i class="px-mau">🏃 saiam já</i>');
+        else if (m != null && m - min - 5 - D.ag <= 45) l2.push(`<i class="px-sair">saiam às ${h0(minHm(m - min - 5))}</i>`);
+      }
+    } else if (at) {
+      l1.push(h && h.a && h.f ? `aberta ${h0(h.a)}–${h0(h.f)}` : 'atração');
+    } else {
+      if (x.m != null && s.length && !s.some((t) => Math.abs(hm2min(t) - x.m) <= 10)) l1.push('<i class="px-mau">⚠️ não há sessão a essa hora</i>');
+      l1.push(s.length ? `sessões ${s.slice(0, 6).map((t) => (x.m != null && Math.abs(hm2min(t) - x.m) <= 10 ? `<b>${h0(t)}</b>` : h0(t))).join(' · ')}${s.length > 6 ? ' …' : ''}`
+        : '🎭 sessões ainda não publicadas');
+    }
+    if (PARQUES[e.parque] && (!eHoje || e.parque !== D.pqAqui)) l1.push(PARQUES[e.parque].curto);
+  }
+  return `<div class="px ob${x.feito ? ' feito' : ''}${eHoje && x.m != null && !x.feito && x.m - D.ag <= 30 && x.m - D.ag >= -10 ? ' ja' : ''}" `
+    + `onclick="abrirEntidade('${id}')">${ck}${hora}<div class="px-tx"><b>${e && e.entityType === 'SHOW' ? '🎭 ' : ''}${esc(nome)} ${elaDe(id)}</b>`
+    + (l1.length ? `<small>${l1.join(' · ')}</small>` : '') + (l2.length ? `<small class="pr-ape">${l2.join(' · ')}</small>` : '')
+    + '</div></div>';
+}
+
+// O ○ do cartão: marca feita agora (só hoje); o ✓ desmarca (todos os dessa
+// atração nesse dia).
+async function objCheck(oid) {
+  const o = PLANO.find((i) => i.id === oid);
+  if (!o) return;
+  const hoje = agoraEm(TZ).data;
+  if (!objFeitoIt(o)) {
+    if (o.dia !== hoje) return;
+    if (!ENT.get(o.entidade_id)) { toast('Sem dados ao vivo agora: tentem daqui a pouco.', 1); return; }
+    await fizemosAgora(o.entidade_id);
+    return;
+  }
+  if (!confirm(`Afinal ainda não fizeram ${objNome(o)}${o.dia === hoje ? ' hoje' : ''}? (tira o ✓)`)) return;
+  const its = PLANO.filter((i) => i.entidade_id === o.entidade_id && i.dia === o.dia && feitaMao(i));
+  try {
+    await sbReq('PATCH', `plano?id=in.(${its.map((i) => i.id).join(',')})`, { feito: false, feito_em: null }, { Prefer: 'return=minimal' });
+    for (const i of its) Object.assign(i, { feito: false, feito_em: null });
+    lsSet('dl_plano', PLANO); renderAtual();
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+// Os que ficaram por fazer: passam para hoje (sem hora) ou esquecem-se.
+async function objPassar() {
+  const hoje = agoraEm(TZ).data, l = objAtras(hoje);
+  if (!l.length) return;
+  try {
+    await sbReq('PATCH', `plano?id=in.(${l.map((o) => o.id).join(',')})`, { dia: hoje, hora: null, fuso: TZ, nao_feito: false }, { Prefer: 'return=minimal' });
+    for (const o of l) Object.assign(o, { dia: hoje, hora: null, fuso: TZ, nao_feito: false });
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    toast(`🎯 ${l.length === 1 ? objNome(l[0]) : l.length + ' objetivos'} · hoje`); renderAtual();
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+async function objEsquecer() {
+  const hoje = agoraEm(TZ).data, l = objAtras(hoje);
+  if (!l.length || !confirm(`Esquecer ${l.length === 1 ? objNome(l[0]) : `estes ${l.length}`}? (sai dos objetivos)`)) return;
+  // (todos os que ficaram por fazer dessas atrações nos dias que passaram)
+  const ents = new Set(l.map((o) => o.entidade_id));
+  const ids = PLANO.filter((o) => eObjetivo(o) && o.dia < hoje && ents.has(o.entidade_id) && !objFeitoIt(o)).map((o) => o.id);
+  try {
+    await sbReq('DELETE', `plano?id=in.(${ids.join(',')})`, undefined, { Prefer: 'return=minimal' });
+    PLANO = PLANO.filter((x) => !ids.includes(x.id)); lsSet('dl_plano', PLANO); renderAtual();
+  } catch (err) { toast('Não apagou: ' + err.message, 1); }
+}
+
+// ── na folha da atração: o botão "Objetivo" e o painel ──
+// Um objetivo não é uma marcação: o botão liga e desliga num toque o objetivo
+// do dia base (hoje; antes da viagem, o 1.º dia), como a ★. Por baixo dos
+// botões, enquanto é objetivo nalgum dia que falta, o painel (#ent-obj): os
+// dias (cada um liga e desliga) e, para cada dia, a hora, opcional, e só as
+// que existem: num espetáculo, as sessões desse dia (hoje, as que ainda vêm);
+// numa atração, uma hora dentro do horário em que está aberta. Hora livre só
+// quando não se sabe o horário (sessões ainda não publicadas, ou sem horário).
+const OBJ_OCUP = new Set();                       // `${id}|${dia}` a gravar (dois toques não fazem dois)
+const objDiaBase = () => { const d = objDias(), h = agoraEm(TZ).data; return d.includes(h) ? h : d[0] || null; };
+const objDe = (id, dia) => PLANO.find((o) => eObjetivo(o) && o.entidade_id === id && o.dia === dia) || null;
+const objDiaRot = (d, hoje) => (d === hoje ? 'Hoje' : d === diaSeguinte(hoje) ? 'Amanhã' : diaCurto(d));
+function objBotaoHtml(id) {
+  const b = objDiaBase();
+  if (!b) return '';
+  const on = !!objDe(id, b);
+  return `<button type="button" id="ent-obj-bt" class="ea obj${on ? ' on' : ''}" aria-pressed="${on}" onclick="objAlternar('${id}')">${ic('alvo')}<span>Objetivo</span></button>`;
+}
+function objPainelHtml(id) {
+  const e = ENT.get(id), dias = objDias();
+  if (!e || !dias.length) return '';
+  const hoje = agoraEm(TZ).data;
+  const objs = dias.map((d) => objDe(id, d)).filter(Boolean);
+  if (!objs.length) return '';
+  return `<div class="ent-obj"><div class="eo-cab"><b>${ic('alvo')}Objetivo</b><span class="eo-dias">${dias.map((d) => {
+    const on = !!objDe(id, d);
+    return `<button type="button" class="eo-d${on ? ' on' : ''}" aria-pressed="${on}" onclick="objPor('${id}', '${d}', ${!on})">${objDiaRot(d, hoje)}</button>`;
+  }).join('')}</span></div>${objs.map((o) => objHorasHtml(e, o, hoje, objs.length > 1)).join('')}</div>`;
+}
+// Quando uma atração está aberta num dia: o horário dela (HORAS) ou, sem ele,
+// o do parque (SCHED, com o Extra Magic Time). null: não se sabe.
+function objJanela(e, dia) {
+  const h = HORAS.m[e.id]?.[dia];
+  if (h && h.a && h.f) return { a: hhmm(h.a), f: hhmm(h.f), dela: true };
+  const p = SCHED[e.parque]?.[dia];
+  return p && p.abre && p.fecha ? { a: hhmm(p.emAbre || p.abre), f: hhmm(p.fecha), dela: false } : null;
+}
+// A hora de um objetivo: "Quando der" ou uma das que existem nesse dia.
+function objHorasHtml(e, o, hoje, comDia) {
+  const dia = o.dia, h = o.hora ? hhmm(o.hora) : null, a = agoraEm(TZ);
+  const rot = comDia ? `<b class="eo-qd">${objDiaRot(dia, hoje)}</b>` : '';
+  const feito = objFeitoIt(o);
+  if (feito) return `<div class="eo-h">${rot}<span class="ok-txt">✓ Feito ${esc(feitoTxt(feito, dia))}</span></div>`;
+  const ch = (v, t, on) => `<button type="button" class="eo-c${on ? ' on' : ''}" onclick="objHora(${o.id}, ${v ? `'${v}'` : 'null'})">${t}</button>`;
+  const livre = (min, max) => `<label class="eo-tl">ou às <input type="time" class="eo-t${h ? ' on' : ''}" value="${h || ''}"${min ? ` min="${min}"` : ''}${max ? ` max="${max}"` : ''} onchange="objHoraLivre(${o.id}, this)"></label>`;
+  let opc = ch(null, 'Quando der', !h), nota = '';
+  if (e.entityType === 'SHOW') {
+    const todas = proxSessoes(e, dia).map(hhmm);
+    if (todas.length) {
+      const s = dia === a.data ? todas.filter((t) => hm2min(t) >= a.min - PROX_JA) : todas;
+      const fora = h && !s.includes(h);
+      opc += [...new Set([...s, ...(fora ? [h] : [])])].sort().map((t) => ch(t, h0(t) + (t === h && fora ? ' ⚠️' : ''), t === h)).join('');
+      nota = fora ? `Às ${h0(h)} não há sessão${dia === a.data ? ' (ou já passou)' : ''}: escolham outra.`
+        : !s.length ? 'Hoje já não há mais sessões.' : 'Só as sessões desse dia.';
+    } else {
+      opc += livre();
+      nota = dia === a.data ? 'Sem sessões publicadas hoje.' : 'As sessões desse dia ainda não saíram.';
+    }
+  } else {
+    const j = objJanela(e, dia);
+    opc += livre(j ? j.a : '', j ? j.f : '');
+    nota = j ? `${j.dela ? 'Aberta' : 'O parque está aberto'} das ${h0(j.a)} às ${h0(j.f)}${dia === a.data ? '' : ` (${objDiaRot(dia, hoje).toLowerCase()})`}.` : '';
+  }
+  return `<div class="eo-h">${rot}<div class="eo-cs">${opc}</div>${nota ? `<small>${nota}</small>` : ''}</div>`;
+}
+// A hora escrita (atração, ou espetáculo sem sessões conhecidas): dentro do
+// horário em que está aberta, e não no passado.
+function objHoraLivre(oid, el) {
+  const o = PLANO.find((x) => x.id === oid);
+  if (!o) return;
+  const v = el.value;
+  if (!v) { objHora(oid, null); return; }
+  const e = ENT.get(o.entidade_id), a = agoraEm(TZ), m = hm2min(v);
+  const j = e && e.entityType !== 'SHOW' ? objJanela(e, o.dia) : null;
+  let erro = '';
+  if (j) {
+    const ab = hm2min(j.a); let fe = hm2min(j.f); if (fe <= ab) fe += 1440;
+    if (m < ab || m > fe) erro = `Nesse dia ${j.dela ? 'está aberta' : 'o parque está aberto'} das ${h0(j.a)} às ${h0(j.f)}.`;
+  }
+  if (!erro && o.dia === a.data && m < a.min - 5) erro = 'Essa hora já passou.';
+  if (erro) { toast(erro, 1); el.value = o.hora ? hhmm(o.hora) : ''; return; }
+  objHora(oid, v);
+}
+async function objHora(oid, hora) {
+  const o = PLANO.find((x) => x.id === oid);
+  if (!o) return;
+  if ((o.hora ? hhmm(o.hora) : null) === hora) return;
+  // (logo no ecrã; se não gravar, volta ao que era)
+  const antes = { hora: o.hora, fuso: o.fuso, nao_feito: o.nao_feito };
+  Object.assign(o, { hora, fuso: TZ, nao_feito: false });
+  objRefrescar(o.entidade_id);
+  try {
+    await sbReq('PATCH', `plano?id=eq.${oid}`, { hora, fuso: TZ, nao_feito: false }, { Prefer: 'return=minimal' });
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+  } catch (err) { Object.assign(o, antes); objRefrescar(o.entidade_id); toast('Não gravou: ' + err.message, 1); }
+}
+// Pôr (sim) ou tirar um objetivo de um dia. Tirar um já feito só lhe tira o
+// `objetivo` (fica o registo de que o fizeram). Devolve se gravou.
+async function objPor(id, dia, sim) {
+  const k = id + '|' + dia;
+  if (OBJ_OCUP.has(k)) return false;
+  const e = ENT.get(id), o = objDe(id, dia);
+  if (sim === !!o || (sim && !e)) { objRefrescar(id); return false; }
+  OBJ_OCUP.add(k);
+  try {
+    if (sim) {
+      const r = await sbReq('POST', 'plano', { dia, hora: null, fuso: TZ, titulo: e.name, tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao',
+        parque: e.parque, entidade_id: id, objetivo: true }, { Prefer: 'return=representation' });
+      if (r && r[0]) PLANO.push(r[0]);
+    } else if (feitaMao(o)) {
+      await sbReq('PATCH', `plano?id=eq.${o.id}`, { objetivo: false }, { Prefer: 'return=minimal' });
+      o.objetivo = false;
+    } else {
+      await sbReq('DELETE', `plano?id=eq.${o.id}`, undefined, { Prefer: 'return=minimal' });
+      PLANO = PLANO.filter((x) => x.id !== o.id);
+    }
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    return true;
+  } catch (err) { toast('Não gravou: ' + err.message, 1); return false; }
+  finally { OBJ_OCUP.delete(k); objRefrescar(id); }
+}
+// O botão da folha: o objetivo do dia base, num toque.
+async function objAlternar(id) {
+  const d = objDiaBase();
+  if (!d) return;
+  const sim = !objDe(id, d), quando = objDiaTxt(d, agoraEm(TZ).data);
+  if (await objPor(id, d, sim)) toast(sim ? `🎯 ${ENT.get(id)?.name || ''} · objetivo de ${quando}` : `Saiu dos objetivos de ${quando}`);
+}
+// Depois de mudar: a folha aberta (a desta atração, ou a de escolher) e o ecrã por baixo.
+function objRefrescar(id) {
+  if ($('ent-fav')?.dataset.id === id) {
+    const p = $('ent-obj');
+    if (p) p.innerHTML = objPainelHtml(id);
+    const b = $('ent-obj-bt');
+    if (b) b.outerHTML = objBotaoHtml(id);
+  }
+  if ($('oe-lista')) objEscLista();
+  if (TAB === 'atr') atrLista();
+  else if (TAB === 'mapa') atrMapaDesenhar();
+  else if (TAB === 'prox') proxLista();
+}
+
+// ── escolher os objetivos de um dia (o "＋ Objetivos" do cartão) ──
+// Uma lista de todas (os dois parques), para ir tocando: cada toque põe ou
+// tira o objetivo desse dia, "quando der" (a hora escolhe-se na folha de cada
+// uma). Com a procura e os filtros ★ Favoritas · 👧 Para ela · 🎭 Espetáculos.
+const OE = { dia: null, f: 'todas', q: '' };
+function abrirObjEscolher(dia) {
+  const d = objDias();
+  OE.dia = d.includes(dia) ? dia : objDiaBase(); OE.q = '';
+  if (!OE.dia) return;
+  abrirFolha(`<div class="oe-cab"><h3>🎯 Objetivos</h3><button type="button" class="btn-sec oe-ok" onclick="fecharFolha()">Feito</button></div>
+    <p class="mu pequeno oe-dica">Toquem no que querem fazer. A hora, se quiserem, escolhe-se depois na folha de cada um.</p>
+    <div id="oe-dias"></div>
+    <input id="oe-q" class="atr-q" type="search" placeholder="Procurar atração ou espetáculo…" autocomplete="off" oninput="OE.q=this.value;objEscLista()">
+    <div class="chips atr-chips" id="oe-f"></div>
+    <div id="oe-lista" class="oe-lista"></div>`);
+  objEscLista();
+}
+function objEscDia(d) { OE.dia = d; OBJ_DIA = d; objEscLista(); if (TAB === 'atr') atrLista(); }
+function objEscFiltro(f) { OE.f = f; objEscLista(); }
+function objEscLista() {
+  const el = $('oe-lista');
+  if (!el || !OE.dia) return;
+  const hoje = agoraEm(TZ).data, dia = OE.dia, q = semAcento(OE.q.trim());
+  $('oe-dias').innerHTML = `<div class="seg mini ob-dias">${objDias().map((d) => {
+    const n = objetivosDe(d).length;
+    return `<button type="button" class="${d === dia ? 'on' : ''}" onclick="objEscDia('${d}')">${objDiaRot(d, hoje)}${n ? ` <small>${n}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+  $('oe-f').innerHTML = [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['shows', '🎭 Espetáculos']]
+    .map(([f, t]) => `<button type="button" class="chip${OE.f === f ? ' on' : ''}" onclick="objEscFiltro('${f}')">${t}</button>`).join('');
+  const vistos = new Set();
+  const lst = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)))
+    .filter((e) => e && atrDoTipo(e) && !vistos.has(e.id) && vistos.add(e.id))
+    .filter((e) => (OE.f !== 'fav' || FAVS.has(e.id)) && (OE.f !== 'ela' || (elaDe(e.id) && elaPode(e)))
+      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || semAcento(e.name).includes(q)))
+    .sort((x, y) => nomeOrdem(x.name).localeCompare(nomeOrdem(y.name)));
+  el.innerHTML = lst.map((e) => {
+    const o = objDe(e.id, dia), f = o && objFeitoIt(o);
+    const sub = [e.entityType === 'SHOW' ? '🎭 espetáculo' : '', PARQUES[e.parque]?.curto, FAVS.has(e.id) ? '★' : '',
+      o && o.hora ? `às ${h0(hhmm(o.hora))}` : '', f ? '✓ feito' : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="oe-it${o ? ' on' : ''}" aria-pressed="${!!o}" onclick="objPor('${e.id}', '${dia}', ${!o})">${fotoMini(e)}`
+      + `<span class="oe-tx"><b>${esc(e.name)} ${elaDe(e.id)}</b><small>${sub}</small></span><span class="oe-ck">${o ? '✓' : ''}</span></button>`;
+  }).join('') || `<div class="vazio">${(LIVE.dlp || []).length ? 'Nada com este filtro.' : 'Sem dados ainda. Puxa o ecrã para baixo para atualizar.'}</div>`;
+}
+
 /* ── ECRÃ PRÓXIMOS ───────────────────────────────────────────────────────
    Só o que tem hora marcada, pela ordem em que vai acontecer: espetáculos,
    desfiles, encontros com personagens — tudo o que tem sessões hoje, dos dois
@@ -2875,11 +3259,12 @@ function proxPassa(e) {
 }
 function proxDados() {
   const a = agoraEm(TZ), ag = a.min, hoje = a.data;
-  const ref = atrRef();
+  const ref = atrRef(), objs = objHoje();
   const ents = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id))).filter((e) => e && atrDoTipo(e));
   const linha = (e, s, dia) => {
     const q = posEnt(e.id);
-    return { e, dia, h: s[0], m: hm2min(s[0]), depois: s.slice(1), q, d: q ? metros(ref.p, q) : null, fav: FAVS.has(e.id), ela: elaDe(e.id) };
+    return { e, dia, h: s[0], m: hm2min(s[0]), depois: s.slice(1), q, d: q ? metros(ref.p, q) : null, fav: FAVS.has(e.id), ela: elaDe(e.id),
+      obj: dia === hoje ? objs.get(e.id) || null : null };
   };
   const doDia = (dia, desde) => ents.map((e) => {
     const s = proxSessoes(e, dia).filter((t) => hm2min(t) >= desde);
@@ -2956,7 +3341,8 @@ function proxLinha(x, D) {
   const l3 = x.depois.length ? `depois ${x.depois.slice(0, 4).map(h0).join(' · ')}${x.depois.length > 4 ? ' …' : ''}` : (hoje ? 'a última de hoje' : '');
   const cls = (falta != null && falta <= 30 ? ' ja' : '') + (x.fav ? ' fav' : '');
   return `<div class="px pr${cls}" onclick="abrirEntidade('${e.id}')"><span class="px-h">${h0(x.h)}</span>`
-    + `<div class="px-tx"><b>${x.fav ? '<i class="pr-st">★</i> ' : ''}${esc(e.name)} ${x.ela}</b>`
+    + `<div class="px-tx"><b>${x.obj ? '🎯 ' : ''}${x.fav ? '<i class="pr-st">★</i> ' : ''}${esc(e.name)} ${x.ela}</b>`
+    + (x.obj && x.obj.hora ? `<small class="pr-ob">🎯 Objetivo às ${h0(hhmm(x.obj.hora))}</small>` : '')
     + (l1 ? `<small>${l1}</small>` : '') + (l2 ? `<small class="pr-ape">${l2}</small>` : '')
     + (l3 ? `<small class="pr-dep">${l3}</small>` : '') + '</div></div>';
 }
