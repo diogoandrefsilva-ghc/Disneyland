@@ -3,14 +3,17 @@
 //   · os horários e o estado ao vivo dos dois parques (api.themeparks.wiki,
 //     a fonte não oficial que lê a app da Disney);
 //   · a previsão hora a hora para Marne-la-Vallée (api.open-meteo.com);
-//   · o plano (disney.plano);
+//   · as 🔔 marcações (disney.plano: os itens `personagem`/`reserva` com
+//     `lembrar_min`; o resto do plano já não conta, desde o build 21 da app);
 // compara com o que viu da última vez (disney.estado, chave 'vigia') e, se
 // alguma coisa MUDOU, escreve o aviso em disney.avisos e manda-o por Web Push
 // para os aparelhos de disney.push_subscriptions.
 //
-// O que avisa:
+// O que avisa (desde o build 21 da app, sem o plano: AVISOS_DO_PLANO = false
+// desliga "atracao", "espetaculo" e "acertar", e os lembretes são só os das
+// marcações — a hora de um encontro com personagens marcado na app oficial):
 //   resumo     — 07:00 de cada dia da viagem (e às 20:30 da véspera): horários
-//                dos parques, temperatura, chuva, sessões dos espetáculos do plano;
+//                dos parques, temperatura, chuva, as marcações do dia;
 //   horario    — o horário de um parque mudou num dia da viagem;
 //   atracao    — uma atração do plano de HOJE parou/fechou há ≥10 min com o
 //                parque aberto, e quando volta; em obras (uma vez). Fechada
@@ -21,7 +24,7 @@
 //                desapareceram;
 //   chuva      — chuva nas próximas 3 horas (≥60% e ≥0,2 mm), no máximo uma
 //                vez em cada 3 horas;
-//   lembrete   — X minutos antes de um item com `lembrar_min`;
+//   lembrete   — X minutos antes de uma marcação (eMarcacao);
 //   acertar    — com o resumo da manhã e o da véspera (uma vez cada): as horas
 //                do plano desse dia que não batem com os horários oficiais de
 //                cada atração/espetáculo (sessão que não existe, antes de
@@ -94,6 +97,12 @@ type Item = {
 // avisos nem lembretes. (O que já passou a app dá como feito pela hora; aqui
 // chegam as janelas de tempo de cada verificação.)
 const fora = (i: Item) => i.feito || !!i.nao_feito;
+// Uma marcação: um encontro com personagens (ou a hora de o reservar na app
+// oficial) com lembrete. Igual a `eMarcacao` na app. É o único que conta.
+const eMarcacao = (i: Item) => (i.tipo === "personagem" || i.tipo === "reserva") && i.lembrar_min != null;
+// Os avisos do plano antigo (atração do plano parada, sessões de um
+// espetáculo do plano mudaram, horas a acertar): desligados com o plano.
+const AVISOS_DO_PLANO = false;
 type Live = { id: string; name: string; entityType: string; status?: string; parkId?: string;
   queue?: { STANDBY?: { waitTime?: number | null } }; showtimes?: { startTime?: string; type?: string }[] };
 type Aviso = { tipo: string; titulo: string; corpo: string; chave: string; url?: string; para?: string };
@@ -280,7 +289,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
   est.horarios ||= {}; est.atr ||= {}; est.shows ||= {}; est.chuva_ult ||= {}; est.horas_atr ||= {};
   for (const k of Object.keys(est.horas_atr)) if (k.split("|")[1] < hoje) delete est.horas_atr[k];
 
-  const plano = await rest<Item[]>("GET", "plano?select=*&order=dia,hora.nullslast,ordem");
+  const plano = (await rest<Item[]>("GET", "plano?select=*&order=dia,hora.nullslast,ordem")).filter(eMarcacao);
   const avisos: Aviso[] = [];
 
   // 1) Horários — de 20 em 20 minutos chega.
@@ -368,7 +377,7 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
     }
   }
 
-  const doPlano = plano.filter((i) => i.entidade_id && i.dia >= hoje);
+  const doPlano = AVISOS_DO_PLANO ? plano.filter((i) => i.entidade_id && i.dia >= hoje) : [];
   if (live) {
     const vistos = new Set<string>();
     for (const it of doPlano) {
@@ -467,20 +476,14 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
       linhas.push(`🌡️ ${c.min ?? "?"}–${c.max ?? "?"} °C · ${c.molhadas.length
         ? `🌧️ chuva ${blocosChuva(c.molhadas)} (até ${c.pMax}%)` : "sem chuva prevista"}`);
     }
-    const itensDia = plano.filter((i) => i.dia === dia && !fora(i));
-    if (manha && live) {
-      const shows = itensDia.filter((i) => i.tipo === "espetaculo" && i.entidade_id)
-        .map((i) => ({ i, s: sessoesHoje(live!.get(i.entidade_id!), dia) }))
-        .filter((x) => x.s.length).slice(0, 3)
-        .map((x) => `${live!.get(x.i.entidade_id!)!.name}: ${x.s.map(h0).join(", ")}`);
-      if (shows.length) linhas.push(`🎭 ${shows.join(" · ")}`);
-    }
-    const prim = itensDia.find((i) => i.hora);
-    if (prim) linhas.push(`${manha ? "▶️ Primeiro" : "⏰ Amanhã começa"}: ${h0(prim.hora!.slice(0, 5))} ${prim.titulo}`);
+    // As marcações desse dia (plano já só tem marcações).
+    const marcs = plano.filter((i) => i.dia === dia && !fora(i) && i.hora)
+      .map((i) => `${h0(i.hora!.slice(0, 5))} ${i.titulo}`);
+    if (marcs.length) linhas.push(`🔔 ${marcs.join(" · ")}`);
     return {
       tipo: "resumo", chave: `${manha ? "resumo" : "vespera"}:${dia}`,
       titulo: manha ? `☀️ Bom dia! ${diaNome(dia)}` : `🌙 Amanhã: ${diaNome(dia)}`,
-      corpo: linhas.join("\n"), url: APP_URL + "#dia-" + dia,
+      corpo: linhas.join("\n"), url: APP_URL + "#prox",
     };
   };
   if (DIAS.includes(hoje) && agora.min >= 7 * 60 && agora.min < 12 * 60) avisos.push(resumo(hoje, true));
@@ -504,8 +507,8 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
       }
     } catch (e) { erros.push("acertar: " + (e as Error).message); }
   };
-  if (DIAS.includes(hoje) && agora.min >= 7 * 60 && agora.min < 12 * 60) await acertar(hoje, true);
-  if (DIAS.includes(amanha) && agora.min >= 20 * 60 + 30) await acertar(amanha, false);
+  if (AVISOS_DO_PLANO && DIAS.includes(hoje) && agora.min >= 7 * 60 && agora.min < 12 * 60) await acertar(hoje, true);
+  if (AVISOS_DO_PLANO && DIAS.includes(amanha) && agora.min >= 20 * 60 + 30) await acertar(amanha, false);
 
   // 5) Chuva nas próximas 3 horas (dias da viagem, 7h–21h).
   if (DIAS.includes(hoje) && est.meteo && agora.min >= 7 * 60 && agora.min < 21 * 60) {
@@ -520,13 +523,14 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
         tipo: "chuva", chave: `chuva:${hoje}:${prox.h}`,
         titulo: `🌧️ Chuva a partir das ${prox.h}h`,
         corpo: `${prox.p}% de probabilidade (${prox.mm.toFixed(1)} mm). Boa altura para uma atração interior ou um espetáculo coberto.`
-          + (naHora ? ` No plano: ${h0(naHora.hora!.slice(0, 5))} ${naHora.titulo}.` : ""),
+          + (naHora ? ` Marcação: ${h0(naHora.hora!.slice(0, 5))} ${naHora.titulo}.` : ""),
       });
       est.chuva_ult![hoje] = prox.h;
     }
   }
 
-  // 6) Lembretes.
+  // 6) Lembretes (só das marcações: `plano` já vem filtrado). Com o cron de 5
+  // em 5 min, o de "5 min antes" chega entre 2 e 7 min antes.
   for (const it of plano) {
     if (fora(it) || it.lembrar_min == null || !it.hora) continue;
     const a = agoraEm(it.fuso || TZ);
@@ -541,8 +545,8 @@ async function vigiar(): Promise<{ avisos: number; erros: string[] }> {
       avisos.push({
         tipo: "lembrete", chave: `lembrete:${it.id}:${it.dia}:${it.hora.slice(0, 5)}`,
         titulo: `⏰ ${h0(it.hora.slice(0, 5))} · ${it.titulo}`,
-        corpo: (falta > 0 ? `Daqui a ${falta} min. ` : "É agora! ") + extra,
-        url: APP_URL + "#dia-" + it.dia,
+        corpo: ((falta > 0 ? `Daqui a ${falta} min. ` : "É agora! ") + extra).trim(),
+        url: APP_URL + "#prox",
       });
     }
   }
