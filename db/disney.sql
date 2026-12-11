@@ -10,7 +10,9 @@
 --                      ao push de cada um);
 --   · estado         — a memória da vigia (o que viu da última vez, para
 --                      saber o que MUDOU);
---   · push_subscriptions — os aparelhos com as notificações ligadas.
+--   · push_subscriptions — os aparelhos com as notificações ligadas;
+--   · favoritas      — as atrações e espetáculos marcados com ⭐ (as mesmas
+--                      nos dois telemóveis).
 --
 -- Passo manual (uma vez): Project Settings › API › Exposed schemas →
 -- acrescentar `disney`. Sem isso a app e a Edge Function levam 406/404.
@@ -250,6 +252,17 @@ REVOKE EXECUTE ON FUNCTION disney.esperas_tipicas() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION disney.esperas_tipicas() TO authenticated;
 
 
+-- ── Favoritas ───────────────────────────────────────────────────────────
+-- As atrações e espetáculos que marcámos com ⭐ no separador Atrações (uma
+-- lista dos dois). `entidade_id` é o id da api.themeparks.wiki; o nome só
+-- está cá para se ler a tabela.
+CREATE TABLE IF NOT EXISTS disney.favoritas (
+  entidade_id text PRIMARY KEY,
+  nome        text,
+  criado_em   timestamptz NOT NULL DEFAULT now()
+);
+
+
 -- ── RLS ─────────────────────────────────────────────────────────────────
 ALTER TABLE disney.allowed_users      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE disney.config             ENABLE ROW LEVEL SECURITY;
@@ -257,6 +270,7 @@ ALTER TABLE disney.plano              ENABLE ROW LEVEL SECURITY;
 ALTER TABLE disney.avisos             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE disney.estado             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE disney.push_subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE disney.favoritas          ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS au_sel ON disney.allowed_users;
 CREATE POLICY au_sel ON disney.allowed_users FOR SELECT TO authenticated
@@ -275,11 +289,18 @@ DROP POLICY IF EXISTS avisos_sel ON disney.avisos;
 CREATE POLICY avisos_sel ON disney.avisos FOR SELECT TO authenticated USING (disney.is_allowed());
 DROP POLICY IF EXISTS estado_sel ON disney.estado;
 CREATE POLICY estado_sel ON disney.estado FOR SELECT TO authenticated USING (disney.is_allowed());
+DROP POLICY IF EXISTS fav_sel ON disney.favoritas;
+CREATE POLICY fav_sel ON disney.favoritas FOR SELECT TO authenticated USING (disney.is_allowed());
+DROP POLICY IF EXISTS fav_ins ON disney.favoritas;
+CREATE POLICY fav_ins ON disney.favoritas FOR INSERT TO authenticated WITH CHECK (disney.is_allowed());
+DROP POLICY IF EXISTS fav_del ON disney.favoritas;
+CREATE POLICY fav_del ON disney.favoritas FOR DELETE TO authenticated USING (disney.is_allowed());
 -- push_subscriptions: sem policies de propósito — só pelas funções e pela
 -- Edge Function (service_role).
 
 GRANT SELECT ON disney.allowed_users, disney.config, disney.avisos, disney.estado TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON disney.plano TO authenticated;
+GRANT SELECT, INSERT, DELETE ON disney.favoritas TO authenticated;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA disney TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA disney TO service_role;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA disney TO service_role;

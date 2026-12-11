@@ -75,6 +75,10 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
 - `disney.esperas` — a espera de cada atração a funcionar, gravada pela vigia
   (no máximo de 4 em 4 min, desde 8/12). Sem policies: a app só lê as médias
   por meia hora com `esperas_tipicas()` (só para quem está em `allowed_users`).
+- `disney.favoritas` — as atrações/espetáculos marcados com ★ no separador
+  Atrações (`entidade_id` PK, `nome`; os mesmos nos dois telemóveis). A app
+  guarda também em `dl_favs`; o que não gravou (sem rede, ou sem a tabela)
+  fica em `dl_favs_pend` e grava-se no `carregarFavoritas` seguinte.
 - `disney.push_subscriptions` — só pelas funções `push_registar`/
   `push_retirar`/`push_estado` e pela Edge Function (sem policies).
 - REST sempre com `Accept-Profile`/`Content-Profile: disney` (o schema tem
@@ -267,18 +271,25 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   <15 min), senão a entrada dos parques (`ENTRADA`) e o botão "📍 Usar onde
   estou". Em Perto/Fila, o que está fechado (ou sem mais sessões hoje) vai
   para o fim, fechado em "Fechadas agora"; o parque só se diz quando não é
-  aquele onde estão. Cada linha: a pé, "fecha às" só quando fecha daqui a
-  ≤90 min, a fila de costume, 📅/✓/✗ do plano. 🔎 abre a pesquisa.
+  aquele onde estão. Cada linha: a ☆/★ (favorita, `favAlternar`), o nome com
+  👧/❄️/👑 se é para ela (`elaDe`: CRIANCA, FROZEN, PRINCESAS), a pé, "fecha
+  às" só quando fecha daqui a ≤90 min, a fila de costume e "✓ Já fizemos".
+  O plano não aparece aqui (só na folha). **Já fizemos** = só o que marcaram
+  (`feitaMao`: `feito` à mão, "Fizemos agora", o "Sim" do rasto), não o que
+  passou da hora no plano. Filtros: Todas · ★ Favoritas · 👧 Para ela · ✓
+  Feitas; 🔎 abre a pesquisa.
   O **mapa** (`AM`, uma instância só, como o do plano): cada atração é a fila
   em minutos (verde/laranja/vermelho; "parada"; ponto cinzento = fechada),
-  cada espetáculo a hora da próxima sessão (rosa: ≤30 min); anel dourado =
-  no plano, ✓ = feita; nomes a partir do zoom 18; os que se tapam (<32 px)
+  cada espetáculo a hora da próxima sessão (rosa: ≤30 min); anel dourado e ★
+  = favorita (por cima das outras), 👧/❄️/👑 = para ela, ✓ = feita (com a
+  legenda por baixo); o balão tem a ☆ e "✓ Fizemos"; nomes a partir do zoom 18; os que se tapam (<32 px)
   juntam-se com o número e o balão lista-os. Só se mexe no marcador que
   mudou (um balão aberto não salta). Tocar numa linha com o mapa aberto
   leva o mapa lá (`atrFocar`); na folha da atração (de qualquer ecrã),
   "🗺️ No mapa" (`atrVerNoMapa`) abre este mapa nela.
-  Em baixo, o resumo "do plano: X de Y feitas". Na folha da atração, durante
-  a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca o item de hoje ou
+  Em baixo, o resumo "das favoritas: X de Y feitas". Na folha da atração: a
+  ☆ Favorita e, durante a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca
+  o item de hoje ainda não marcado (também o que só passou da hora) ou
   junta-o já feito à hora atual.
 - A app volta a abrir no último separador entre Plano, Ao vivo e Atrações
   (`dl_tab`), quando abre sem `#`.
@@ -290,4 +301,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 15, `disneyland-v15`).
+build 16, `disneyland-v16`).

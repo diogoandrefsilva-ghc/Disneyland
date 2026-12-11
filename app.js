@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 15;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 16;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1749,13 +1749,16 @@ function abrirEntidade(id) {
   const s = sessoesHoje(e);
   const w = e.queue?.STANDBY?.waitTime;
   const itens = PLANO.filter((i) => i.entidade_id === id);
-  const porFazer = itens.filter((i) => ePorFazer(i)), feitas = itens.filter((i) => eFeito(i)), naos = itens.filter((i) => i.nao_feito);
+  const porFazer = itens.filter((i) => ePorFazer(i)), feitas = itens.filter(feitaMao), naos = itens.filter((i) => i.nao_feito);
+  const passou = itens.filter((i) => !i.feito && !i.nao_feito && estadoDe(i) === 'passou');
   const hoje = agoraEm(TZ).data;
   const diaSug = DIAS.includes(hoje) ? hoje : (DIA || DIAS[0]);
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), r = atrRef(), ref = r.gps ? r : refVivo(e.parque);
   const tip = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? esperaTipica(id, agoraEm(TZ).min) : null;
   const pa = e.queue?.PAID_RETURN_TIME;
-  abrirFolha(`<h3>${esc(e.name)} ${favDe(id)}</h3>
+  const fv = FAVS.has(id);
+  abrirFolha(`<div class="ent-cab"><h3>${esc(e.name)} ${elaDe(id)}</h3>
+    <button type="button" id="ent-fav" data-id="${id}" class="ent-fav${fv ? ' on' : ''}" onclick="favAlternar('${id}')">${fv ? '★ Favorita' : '☆ Favorita'}</button></div>
     <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
     ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b>${tip != null ? ` <span class="mu">· costuma ~${tip} min a esta hora</span>` : ''}</p>` : ''}
     ${pa && pa.price && pa.price.formatted ? `<p class="mu">Premier Access: ${esc(pa.price.formatted)}</p>` : ''}
@@ -1765,6 +1768,7 @@ function abrirEntidade(id) {
     ${e.entityType === 'ATTRACTION' && esperaResumo(id) ? `<p class="mu">⏱ ${esperaResumo(id)} <small>(${espDiasTxt()})</small></p>` : ''}
     ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
     ${porFazer.length ? `<p class="mu">📅 No plano: ${porFazer.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
+    ${passou.length ? `<p class="mu">📅 Estava no plano: ${passou.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')} (por marcar)</p>` : ''}
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
     ${naos.length ? `<p class="nao-txt">✗ Não fizemos: ${naos.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     ${DIAS.includes(hoje) ? `<button type="button" class="btn-sec btn-fizemos" onclick="fizemosAgora('${id}')">✓ Fizemos agora</button>` : ''}
@@ -1783,8 +1787,8 @@ async function fizemosAgora(id) {
   if (!e || !DIAS.includes(a.data)) return;
   const quando = new Date().toISOString();
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - a.min) : 9999);
-  // (um "não fizemos" de hoje também conta: afinal fizeram)
-  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && (i.nao_feito || ePorFazer(i, a)))
+  // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora)
+  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito)
     .sort((x, y) => dist(x) - dist(y))[0];
   try {
     if (it) {
@@ -1821,10 +1825,15 @@ async function adicionarEntidade(id) {
    · A–Z (por parque: a lista do que já fizemos). Em Perto e Fila os dois
    parques vão juntos e o que não está a funcionar (ou já não tem sessões
    hoje) fica no fim, fechado em "Fechadas agora".
+   ★ As favoritas: marcam-se na estrela (na linha, no balão do mapa ou na
+   folha) e ficam na BD (disney.favoritas), as mesmas nos dois telemóveis;
+   sem rede (ou sem a tabela) ficam neste telemóvel e gravam-se depois
+   (FAV_PEND). ✓ Já fizemos: só o que marcaram (o ✓ do plano, "Fizemos
+   agora", o "Sim" do rasto), não o que só passou da hora no plano.
    No mapa, cada atração é a fila em minutos (verde < 20, laranja < 45,
    vermelho), cada espetáculo a hora da próxima sessão (rosa: daqui a ≤30
-   min); anel dourado: está no plano; ✓: já fizemos; de perto (zoom 18)
-   aparecem os nomes. Os que se tapariam juntam-se num só (com o número; o
+   min); anel dourado e ★: favorita; 👧/❄️/👑: recomendada para ela; ✓: já
+   fizemos; de perto (zoom 18) aparecem os nomes. Os que se tapariam juntam-se num só (com o número; o
    balão lista-os). O mapa é UM só (AM.w), mudado de sítio a cada desenho, e
    só muda o marcador que mudou (um balão aberto não salta). */
 let ATR_V = lsGet('dl_atr_vista', 'lista');     // lista | mapa
@@ -1839,7 +1848,44 @@ const AM = { w: null, map: null, camada: null, eu: null, euCirc: null, mks: {}, 
 const ATG = { geo: null, perm: null, erroEm: 0, pos: null, acc: null, at: 0, desenhadoEm: null };
 const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const nomeOrdem = (n) => semAcento(n).replace(/^[^a-z0-9]+/, '');
-const diasTxt = (l) => l.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(' · ');
+// Para ela: o que ela mais gosta (❄️ 👑) ou o que é calmo para 3 anos (👧).
+const elaDe = (id) => favDe(id) || (id in CRIANCA ? '👧' : '');
+// Feita = marcada (à mão, "Fizemos agora", o rasto), não só passada da hora.
+const feitaMao = (i) => i.feito && !i.nao_feito;
+// Quando: "hoje às 10:12", "qui 10 às 9:10".
+const feitaQuando = (i, hoje) => { const t = feitoTxt(i, hoje); return /^(\d|às)/.test(t) ? 'hoje ' + t : t; };
+
+// ── as favoritas ──
+let FAVS = new Set(lsGet('dl_favs', []));
+let FAV_PEND = lsGet('dl_favs_pend', {});       // id → true (pôr) | false (tirar), por gravar na BD
+async function favGravar(id, sim) {
+  if (sim) await sbReq('POST', 'favoritas', { entidade_id: id, nome: ENT.get(id)?.name || null }, { Prefer: 'return=minimal,resolution=ignore-duplicates' });
+  else await sbReq('DELETE', `favoritas?entidade_id=eq.${encodeURIComponent(id)}`, undefined, { Prefer: 'return=minimal' });
+}
+async function carregarFavoritas() {
+  try {
+    for (const [id, sim] of Object.entries(FAV_PEND)) { await favGravar(id, sim); delete FAV_PEND[id]; }
+    const r = await sbReq('GET', 'favoritas?select=entidade_id');
+    const novo = new Set((r || []).map((x) => x.entidade_id));
+    const mudou = novo.size !== FAVS.size || [...novo].some((id) => !FAVS.has(id));
+    FAVS = novo; lsSet('dl_favs', [...FAVS]);
+    return mudou;
+  } catch (e) { return false; } finally { lsSet('dl_favs_pend', FAV_PEND); }
+}
+async function favAlternar(id) {
+  const sim = !FAVS.has(id);
+  if (sim) FAVS.add(id); else FAVS.delete(id);
+  FAV_PEND[id] = sim;
+  lsSet('dl_favs', [...FAVS]); lsSet('dl_favs_pend', FAV_PEND);
+  const b = $('ent-fav');
+  if (b && b.dataset.id === id) { b.classList.toggle('on', sim); b.innerHTML = sim ? '★ Favorita' : '☆ Favorita'; }
+  if (TAB === 'atr') atrLista();
+  if (sim) toast(`★ ${ENT.get(id)?.name || ''} nas favoritas`);
+  try { await favGravar(id, sim); delete FAV_PEND[id]; lsSet('dl_favs_pend', FAV_PEND); }
+  catch (e) { /* fica neste telemóvel e grava-se no próximo carregarFavoritas */ }
+}
+const btnFav = (id, on) => `<button type="button" class="atr-fav${on ? ' on' : ''}" aria-label="${on ? 'Tirar das favoritas' : 'Marcar como favorita'}" `
+  + `onclick="event.stopPropagation();favAlternar('${id}')">${on ? '★' : '☆'}</button>`;
 
 function planoPorEnt() {
   const m = new Map();
@@ -1863,9 +1909,9 @@ function atrRef() {
 }
 const atrDoTipo = (e) => (ATR_T === 'atr' ? e.entityType === 'ATTRACTION' : e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
 function atrPassa(e, its) {
-  if (ATR_F === 'ela' && !(e.id in CRIANCA || favDe(e.id))) return false;
-  if (ATR_F === 'plano' && !its.some((i) => ePorFazer(i))) return false;
-  if (ATR_F === 'feitas' && !its.some((i) => eFeito(i))) return false;
+  if (ATR_F === 'ela' && !elaDe(e.id)) return false;
+  if (ATR_F === 'fav' && !FAVS.has(e.id)) return false;
+  if (ATR_F === 'feitas' && !its.some(feitaMao)) return false;
   const q = semAcento(ATR_Q.trim());
   return !q || semAcento(e.name).includes(q);
 }
@@ -1897,7 +1943,7 @@ function atrDados() {
       w: at && opera ? e.queue?.STANDBY?.waitTime ?? null : null,
       t: at && opera ? esperaTipica(e.id, ag) : null,
       d: q ? metros(ref.p, q) : null,
-      feitas: its.filter((i) => eFeito(i)), marc: its.filter((i) => ePorFazer(i)), naos: its.filter((i) => i.nao_feito),
+      feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id),
       disp: at ? opera || e.status === 'DOWN' : fut.length > 0 || (!s.length && opera) };
   }).filter(Boolean);
   const nm = (a, b) => nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
@@ -1920,7 +1966,7 @@ function atrDados() {
   return { lst, todas, porEnt, ref, pqAqui, ag, hoje };
 }
 
-function atrTipo(t) { ATR_T = t; if (t === 'shows' && ATR_F === 'ela') ATR_F = 'todas'; renderAtracoes(); }
+function atrTipo(t) { ATR_T = t; renderAtracoes(); }
 function atrOrdem(o) { ATR_O = o; lsSet('dl_atr_ord', o); renderAtracoes(); }
 function atrVista(v) { ATR_V = v; lsSet('dl_atr_vista', v); renderAtracoes(); }
 function atrFiltro(f) { ATR_F = f; renderAtracoes(); }
@@ -1942,10 +1988,11 @@ function renderAtracoes() {
       .map(([v, t]) => `<button type="button" class="${ATR_V === v ? 'on' : ''}" onclick="atrVista('${v}')">${t}</button>`).join('')}</div></div>`;
   html += '<div id="atr-ref" class="atr-ref"></div>';
   html += `<div class="chips atr-chips"><button type="button" class="chip${ATR_PROC || ATR_Q ? ' on' : ''}" aria-label="Procurar" onclick="atrProcurar()">🔎${ATR_PROC || ATR_Q ? ' ✕' : ''}</button>`
-    + [['todas', 'Todas'], ...(shows ? [] : [['ela', '👧 Para ela']]), ['plano', '📅 No plano'], ['feitas', '✓ Feitas']]
+    + [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['feitas', '✓ Feitas']]
       .map(([f, t]) => `<button type="button" class="chip${ATR_F === f ? ' on' : ''}" onclick="atrFiltro('${f}')">${t}</button>`).join('') + '</div>';
   if (ATR_PROC || ATR_Q) html += `<input id="atr-q" class="atr-q" type="search" placeholder="Procurar…" value="${esc(ATR_Q)}" oninput="ATR_Q=this.value;atrLista()">`;
-  if (ATR_V === 'mapa') html += '<div id="atr-mapa-slot" class="mapa-slot"></div>';
+  if (ATR_V === 'mapa') html += '<div id="atr-mapa-slot" class="mapa-slot"></div>'
+    + '<p class="atr-legenda"><span><b class="lg-st">★</b> favoritas</span><span>👧 ❄️ 👑 para ela</span><span><i class="lg-ok">✓</i> já fizemos</span></p>';
   html += '<div id="atr-lista"></div>';
   $('s-atr').innerHTML = html;
   atrLista();
@@ -1997,7 +2044,7 @@ function atrLista() {
 }
 
 function atrLinha(x, D, mapa) {
-  const { e, at, feitas, marc, naos } = x;
+  const { e, at, feitas } = x;
   let dir = '';
   if (at) dir = e.status === 'OPERATING'
     ? `<span class="espera ${corEspera(x.w)}">${x.w != null ? x.w : '–'}<small>min</small></span>`
@@ -2027,28 +2074,25 @@ function atrLinha(x, D, mapa) {
       : e.status === 'OPERATING' ? 'Sem horário publicado' : 'Sem sessões hoje';
   }
   const l3 = [
-    marc.length ? `<small class="marc">📅 ${diasTxt(marc)}</small>` : '',
-    feitas.length ? `<small class="feita">✓ ${feitas.map((i) => feitoTxt(i, '')).join(' · ')}</small>` : '',
-    naos.length && !feitas.length ? `<small class="nao">✗ não fizemos ${diasTxt(naos)}</small>` : '',
+    feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
   const toque = mapa && x.q ? `atrFocar('${e.id}')` : `abrirEntidade('${e.id}')`;
-  return `<div class="lv atr${feitas.length ? ' feita' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">`
-    + `<span class="atr-ck${feitas.length ? ' on' : marc.length ? ' marc' : ''}">${feitas.length ? '✓' : marc.length ? '📅' : ''}</span>`
-    + `<div class="lv-tx"><b>${esc(e.name)} ${favDe(e.id)}</b>`
+  return `<div class="lv atr${feitas.length ? ' feita' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">` + btnFav(e.id, x.fav)
+    + `<div class="lv-tx"><b>${esc(e.name)} ${x.ela}</b>`
     + (l1 ? `<small class="dist${ATR_O === 'perto' ? ' forte' : ''}">${l1}</small>` : '')
     + (l2 ? `<small>${l2}</small>` : '') + l3 + `</div>${dir}</div>`;
 }
 
 function atrResumoHtml(D) {
-  const feita = (id) => (D.porEnt.get(id) || []).some((i) => eFeito(i));
-  const nPlano = D.todas.filter((e) => D.porEnt.has(e.id)).length, nFeitas = D.todas.filter((e) => feita(e.id)).length;
-  const planoFeitas = D.todas.filter((e) => D.porEnt.has(e.id) && feita(e.id)).length;
   if (!D.todas.length) return '';
-  return `<div class="card atr-resumo"><div><b>${nFeitas}</b><small>já fizemos</small></div><div><b>${nPlano}</b><small>no plano</small></div>`
+  const feita = (id) => (D.porEnt.get(id) || []).some(feitaMao);
+  const nFav = D.todas.filter((e) => FAVS.has(e.id)).length, nFeitas = D.todas.filter((e) => feita(e.id)).length;
+  const favFeitas = D.todas.filter((e) => FAVS.has(e.id) && feita(e.id)).length;
+  return `<div class="card atr-resumo"><div><b>${nFeitas}</b><small>já fizemos</small></div><div><b>${nFav}</b><small>★ favoritas</small></div>`
     + `<div><b>${D.todas.length}</b><small>no total</small></div>`
-    + (nPlano ? `<div class="atr-barra" title="Do plano, já fizemos ${planoFeitas} de ${nPlano}"><i style="width:${Math.round(100 * planoFeitas / nPlano)}%"></i></div>`
-      + `<p>Do plano: ${planoFeitas} de ${nPlano} feitas</p>` : '') + '</div>';
+    + (nFav ? `<div class="atr-barra" title="Das favoritas, já fizemos ${favFeitas} de ${nFav}"><i style="width:${Math.round(100 * favFeitas / nFav)}%"></i></div>`
+      + `<p>Das favoritas: ${favFeitas} de ${nFav} feitas</p>` : '<p>Toquem na ☆ para marcar as favoritas.</p>') + '</div>';
 }
 
 // ── o mapa ──
@@ -2112,10 +2156,12 @@ function atrMk(xs, D) {
   } else if (x.fut.length) { cls += ' show' + (hm2min(x.fut[0]) - D.ag <= 30 ? ' ja' : ''); txt = h0(x.fut[0]); }
   else if (x.disp) { cls += ' show'; txt = '🎭'; }
   else cls += ' fech';
-  if (xs.some((y) => y.marc.length)) cls += ' plano';
-  const fav = xs.map((y) => favDe(y.e.id)).find(Boolean) || '';
+  const fav = xs.some((y) => y.fav);
+  if (fav) cls += ' fav';
+  if (xs.length === 1 && x.feitas.length) cls += ' feita';
+  const ela = xs.map((y) => favDe(y.e.id)).find(Boolean) || (xs.some((y) => y.ela) ? '👧' : '');
   const nome = xs.length > 1 ? `${e.name} +${xs.length - 1}` : e.name;
-  return `<div class="${cls}">${txt}${fav ? `<i class="f">${fav}</i>` : ''}`
+  return `<div class="${cls}">${txt}${fav ? '<i class="st">★</i>' : ''}${ela ? `<i class="f">${ela}</i>` : ''}`
     + (xs.length === 1 && x.feitas.length ? '<i class="ok">✓</i>' : '')
     + (xs.length > 1 ? `<i class="n">${xs.length}</i>` : '') + `<span class="nm">${esc(nome)}</span></div>`;
 }
@@ -2135,11 +2181,12 @@ function atrPopup(xs, D) {
           + (x.fut.length > 1 ? ` · depois ${x.fut.slice(1, 3).map(h0).join(' · ')}` : '')
         : x.s.length ? 'Já não há mais sessões hoje' : x.disp ? 'Sem horário publicado' : 'Sem sessões hoje';
     }
-    const marcas = [x.marc.length ? `📅 ${diasTxt(x.marc)}` : '', x.feitas.length ? `✓ ${x.feitas.map((i) => feitoTxt(i, '')).join(' · ')}` : '']
-      .filter(Boolean).join(' · ');
-    return `<div class="ap-it" onclick="abrirEntidade('${e.id}')"><b>${esc(e.name)} ${favDe(e.id)}</b>`
-      + `<small>${est}</small>${x.d != null ? `<small>${aPeTxt(x.d)}</small>` : ''}${marcas ? `<small class="ap-m">${marcas}</small>` : ''}`
-      + '<span class="pp-abrir">Abrir ›</span></div>';
+    const feita = x.feitas.length ? `<small class="ap-m">✓ Já fizemos · ${x.feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '';
+    const podeFazer = !x.feitas.length && DIAS.includes(D.hoje);
+    return `<div class="ap-it" onclick="abrirEntidade('${e.id}')"><div class="ap-cab"><b>${esc(e.name)} ${x.ela}</b>${btnFav(e.id, x.fav)}</div>`
+      + `<small>${est}</small>${x.d != null ? `<small>${aPeTxt(x.d)}</small>` : ''}${feita}`
+      + `<div class="ap-bts"><span class="pp-abrir">Abrir ›</span>${podeFazer
+        ? `<button type="button" class="ap-fiz" onclick="event.stopPropagation();fizemosAgora('${e.id}')">✓ Fizemos</button>` : ''}</div></div>`;
   }).join('') + `<a class="pp-ir" href="${gmapsAPe(xs[0].q)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a></div>`;
 }
 
@@ -2165,7 +2212,7 @@ function atrMapaDesenhar(D) {
     const k = ids.slice().sort().join(',');
     const p = xs.length === 1 ? xs[0].q : [xs.reduce((s, x) => s + x.q[0], 0) / xs.length, xs.reduce((s, x) => s + x.q[1], 0) / xs.length];
     const html = atrMk(xs, D), pop = atrPopup(xs, D);
-    const zi = !xs[0].disp ? 0 : xs.some((x) => x.marc.length) ? 600 : 400;
+    const zi = (xs.some((x) => x.fav) ? 800 : xs.some((x) => x.ela) ? 200 : 0) + (xs[0].disp ? 400 : 0);
     let o = AM.mks[k];
     if (o && o.p[0] === p[0] && o.p[1] === p[1]) {
       if (o.html !== html) { o.mk.setIcon(atrIcone(html)); o.html = html; }
@@ -3225,7 +3272,7 @@ function carregarTudo(forcar) {
   const plano = carregarPlano(), live = carregarLive(forcar);
   const horas = Promise.allSettled([plano, live]).then(() => carregarHoras(forcar));   // precisa de saber que ids buscar
   return Promise.all([plano, carregarAvisos(), live, carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais(), horas,
-    carregarEsperas(forcar)]
+    carregarEsperas(forcar), carregarFavoritas()]
     .map((p) => p.then(redesenhar, () => { })));
 }
 const atualizarTudo = (forcar) => carregarTudo(forcar);
