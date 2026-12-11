@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 16;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 17;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -569,7 +569,7 @@ let DIA = null;          // o dia aberto no ecrã do plano
 let VIVO_P = 'daw';      // o parque aberto no Ao vivo
 let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
 let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou a próxima sessão) | perto
-let ATR_T = 'atr', ATR_F = 'todas', ATR_Q = '';  // Atrações: atr | shows · todas | ela | plano | feitas · pesquisa
+let ATR_F = 'todas', ATR_Q = '';  // Atrações: filtro (todas | fav | ela | feitas) · pesquisa
 // (a vista e a ordem das Atrações, ATR_V e ATR_O, estão na secção ECRÃ ATRAÇÕES)
 function tab(t, semScroll) {
   TAB = t;
@@ -1817,14 +1817,19 @@ async function adicionarEntidade(id) {
 }
 
 /* ── ECRÃ ATRAÇÕES ───────────────────────────────────────────────────────
-   O ecrã de andar pelo parque: as atrações (ou os espetáculos) dos DOIS
-   parques, com a fila agora e a quantos minutos a pé ficam, em ☰ Lista ou
-   🗺️ Mapa. Ordem: 🚶 Perto (de onde estão: o GPS liga sozinho se já
-   deixaram; senão o último sítio conhecido de há menos de 15 min, ou a
-   entrada dos parques) · ⏱ Fila (nos espetáculos 🕒 Hora: a próxima sessão)
-   · A–Z (por parque: a lista do que já fizemos). Em Perto e Fila os dois
-   parques vão juntos e o que não está a funcionar (ou já não tem sessões
-   hoje) fica no fim, fechado em "Fechadas agora".
+   O ecrã de andar pelo parque: as atrações E os espetáculos dos DOIS
+   parques, tudo junto (o espetáculo distingue-se pela barra violeta e pelo
+   🎭 na linha, e no mapa pela cor), com a fila agora (ou a próxima sessão)
+   e a quantos minutos a pé ficam, em ☰ Lista ou 🗺️ Mapa. Ordem: 🚶 Perto
+   (de onde estão: o GPS liga sozinho se já deixaram; senão o último sítio
+   conhecido de há menos de 15 min, ou a entrada dos parques) · ⏱ Espera
+   (os minutos até se poder fazer: a fila de uma atração, o que falta para a
+   próxima sessão de um espetáculo) · A–Z (por parque: a lista do que já
+   fizemos). Em Perto e Espera os dois parques vão juntos e o que não está a
+   funcionar (ou já não tem sessões hoje) fica no fim, em "Fechadas agora".
+   Em cima, "★ A seguir nas favoritas" (atrProximos): as próximas sessões
+   dos espetáculos favoritos e as atrações favoritas que abrem ou fecham em
+   breve, por hora, com o "saiam às" a pé; e a fila agora das favoritas.
    ★ As favoritas: marcam-se na estrela (na linha, no balão do mapa ou na
    folha) e ficam na BD (disney.favoritas), as mesmas nos dois telemóveis;
    sem rede (ou sem a tabela) ficam neste telemóvel e gravam-se depois
@@ -1907,7 +1912,7 @@ function atrRef() {
   if (b) return { p: b[0], gps: true, at: b[1], txt: agora - b[1] < 3 * 60000 ? 'onde estás' : `onde estavas ${haQuanto(b[1])}` };
   return { p: ENTRADA, gps: false, longe: !!(VGEO.pos && metros(VGEO.pos, RESORT_C) >= 3000), txt: 'a entrada dos parques' };
 }
-const atrDoTipo = (e) => (ATR_T === 'atr' ? e.entityType === 'ATTRACTION' : e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
+const atrDoTipo = (e) => e.entityType === 'ATTRACTION' || (e.entityType === 'SHOW' && !/^Reserved/i.test(e.name));
 function atrPassa(e, its) {
   if (ATR_F === 'ela' && !elaDe(e.id)) return false;
   if (ATR_F === 'fav' && !FAVS.has(e.id)) return false;
@@ -1915,12 +1920,11 @@ function atrPassa(e, its) {
   const q = semAcento(ATR_Q.trim());
   return !q || semAcento(e.name).includes(q);
 }
-// O melhor primeiro (a cara de um grupo no mapa): a funcionar, a fila mais
-// curta (ou a sessão mais perto).
+// O melhor primeiro (a ordem ⏱ Espera e a cara de um grupo no mapa): o que
+// se pode fazer (a funcionar, ou com sessão hoje) e, nisso, o que se faz mais
+// cedo — a fila mais curta, ou a sessão que começa primeiro.
 function atrMelhor(a, b) {
-  const rank = (x) => (x.at ? ({ OPERATING: 0, DOWN: 1 }[x.e.status] ?? 2) : x.disp ? 0 : 2);
-  const val = (x) => (x.at ? x.w ?? 500 : x.fut.length ? hm2min(x.fut[0]) : 1e4);
-  return (rank(a) - rank(b)) || (val(a) - val(b)) || nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
+  return (a.rk - b.rk) || (a.ate - b.ate) || nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
 }
 
 // Tudo o que o ecrã mostra, já filtrado e ordenado.
@@ -1939,19 +1943,20 @@ function atrDados() {
     if (!at && !s.length) s = (HORAS.m[e.id]?.[hoje]?.s || []).slice();
     const fut = s.filter((t) => hm2min(t) >= ag);
     const opera = e.status === 'OPERATING';
-    return { e, at, its, q, s, fut,
-      w: at && opera ? e.queue?.STANDBY?.waitTime ?? null : null,
+    const w = at && opera ? e.queue?.STANDBY?.waitTime ?? null : null;
+    const disp = at ? opera || e.status === 'DOWN' : fut.length > 0 || (!s.length && opera);
+    return { e, at, its, q, s, fut, w, disp,
+      // 0: dá para fazer · 1: parada, ou sem horário · 2: fechada / acabou hoje
+      rk: at ? (opera ? 0 : disp ? 1 : 2) : (fut.length ? 0 : disp ? 1 : 2),
+      ate: at ? (opera ? w ?? 0 : 1e4) : (fut.length ? hm2min(fut[0]) - ag : 1e4),
       t: at && opera ? esperaTipica(e.id, ag) : null,
       d: q ? metros(ref.p, q) : null,
-      feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id),
-      disp: at ? opera || e.status === 'DOWN' : fut.length > 0 || (!s.length && opera) };
+      feitas: its.filter(feitaMao), fav: FAVS.has(e.id), ela: elaDe(e.id) };
   }).filter(Boolean);
   const nm = (a, b) => nomeOrdem(a.e.name).localeCompare(nomeOrdem(b.e.name));
   const dd = (a, b) => (a.d ?? 1e9) - (b.d ?? 1e9);
-  const prox = (x) => (x.fut.length ? hm2min(x.fut[0]) : 1e4);
   if (ATR_O === 'perto') lst.sort((a, b) => dd(a, b) || nm(a, b));
-  else if (ATR_O === 'espera' && ATR_T === 'atr') lst.sort((a, b) => atrMelhor(a, b) || dd(a, b));
-  else if (ATR_O === 'espera') lst.sort((a, b) => (prox(a) - prox(b)) || (!!favDe(b.e.id) - !!favDe(a.e.id)) || dd(a, b) || nm(a, b));
+  else if (ATR_O === 'espera') lst.sort((a, b) => atrMelhor(a, b) || dd(a, b));
   else lst.sort(nm);
   // Em que parque estão (o da coisa mais perto, a menos de 400 m): o outro diz-se.
   let pqAqui = null;
@@ -1966,7 +1971,6 @@ function atrDados() {
   return { lst, todas, porEnt, ref, pqAqui, ag, hoje };
 }
 
-function atrTipo(t) { ATR_T = t; renderAtracoes(); }
 function atrOrdem(o) { ATR_O = o; lsSet('dl_atr_ord', o); renderAtracoes(); }
 function atrVista(v) { ATR_V = v; lsSet('dl_atr_vista', v); renderAtracoes(); }
 function atrFiltro(f) { ATR_F = f; renderAtracoes(); }
@@ -1979,10 +1983,7 @@ function atrProcurar() {
 function renderAtracoes() {
   // A escrever na caixa de procurar: só a lista (senão fugia o teclado).
   if (document.activeElement?.id === 'atr-q' && $('atr-lista')) { atrLista(); return; }
-  const shows = ATR_T === 'shows';
-  let html = `<div class="seg">${[['atr', '🎢 Atrações'], ['shows', '🎭 Espetáculos']].map(([t, n]) =>
-    `<button type="button" class="${ATR_T === t ? 'on' : ''}" onclick="atrTipo('${t}')">${n}</button>`).join('')}</div>`;
-  html += `<div class="atr-ctl"><div class="seg mini">${[['perto', '🚶 Perto'], ['espera', shows ? '🕒 Hora' : '⏱ Fila'], ['az', 'A–Z']]
+  let html = `<div class="atr-ctl"><div class="seg mini">${[['perto', '🚶 Perto'], ['espera', '⏱ Espera'], ['az', 'A–Z']]
     .map(([o, t]) => `<button type="button" class="${ATR_O === o ? 'on' : ''}" onclick="atrOrdem('${o}')">${t}</button>`).join('')}</div>`
     + `<div class="seg mini">${[['lista', '☰ Lista'], ['mapa', '🗺️ Mapa']]
       .map(([v, t]) => `<button type="button" class="${ATR_V === v ? 'on' : ''}" onclick="atrVista('${v}')">${t}</button>`).join('')}</div></div>`;
@@ -1990,9 +1991,11 @@ function renderAtracoes() {
   html += `<div class="chips atr-chips"><button type="button" class="chip${ATR_PROC || ATR_Q ? ' on' : ''}" aria-label="Procurar" onclick="atrProcurar()">🔎${ATR_PROC || ATR_Q ? ' ✕' : ''}</button>`
     + [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['feitas', '✓ Feitas']]
       .map(([f, t]) => `<button type="button" class="chip${ATR_F === f ? ' on' : ''}" onclick="atrFiltro('${f}')">${t}</button>`).join('') + '</div>';
-  if (ATR_PROC || ATR_Q) html += `<input id="atr-q" class="atr-q" type="search" placeholder="Procurar…" value="${esc(ATR_Q)}" oninput="ATR_Q=this.value;atrLista()">`;
+  if (ATR_PROC || ATR_Q) html += `<input id="atr-q" class="atr-q" type="search" placeholder="Procurar atração ou espetáculo…" value="${esc(ATR_Q)}" oninput="ATR_Q=this.value;atrLista()">`;
+  html += '<div id="atr-prox"></div>';
   if (ATR_V === 'mapa') html += '<div id="atr-mapa-slot" class="mapa-slot"></div>'
-    + '<p class="atr-legenda"><span><b class="lg-st">★</b> favoritas</span><span>👧 ❄️ 👑 para ela</span><span><i class="lg-ok">✓</i> já fizemos</span></p>';
+    + '<p class="atr-legenda"><span><i class="lg-w">25</i> fila (min)</span><span><i class="lg-sh">10:30</i> espetáculo</span>'
+    + '<span><b class="lg-st">★</b> favoritas</span><span>👧 ❄️ 👑 para ela</span><span><i class="lg-ok">✓</i> já fizemos</span></p>';
   html += '<div id="atr-lista"></div>';
   $('s-atr').innerHTML = html;
   atrLista();
@@ -2020,6 +2023,8 @@ function atrLista() {
   if (!el) return;
   const D = atrDados();
   atrRefPintar(D);
+  const px = $('atr-prox');
+  if (px) px.innerHTML = atrProxHtml(D);
   const mapa = ATR_V === 'mapa';
   const linhas = (l) => `<div class="lista">${l.map((x) => atrLinha(x, D, mapa)).join('')}</div>`;
   let html = '';
@@ -2030,7 +2035,7 @@ function atrLista() {
     }
   } else {
     const sim = D.lst.filter((x) => x.disp), nao = D.lst.filter((x) => !x.disp);
-    const rot = ATR_T === 'atr' ? 'Fechadas agora' : 'Sem mais sessões hoje';
+    const rot = 'Fechadas agora (ou sem mais sessões hoje)';
     if (sim.length) html += linhas(sim);
     if (nao.length && sim.length) {
       html += `<details class="atr-fech"${ATR_FECH ? ' open' : ''} ontoggle="ATR_FECH=this.open"><summary>${rot} · ${nao.length}</summary>${linhas(nao)}</details>`;
@@ -2038,7 +2043,8 @@ function atrLista() {
   }
   if (!D.lst.length) html = `<div class="vazio">${(LIVE.dlp || []).length ? 'Nada com este filtro.' : 'Sem dados ainda. Puxa o ecrã para baixo para atualizar.'}</div>`;
   html += atrResumoHtml(D);
-  if (ATR_T === 'atr' && Object.keys(ESP.m).length) html += `<p class="rodape">⏱ O número é a fila agora; o "costume" é a ${espDiasTxt()} para esta hora.</p>`;
+  html += `<p class="rodape">⏱ À direita, a fila agora (nos espetáculos 🎭, a próxima sessão)${Object.keys(ESP.m).length
+    ? `; o "costume" é a ${espDiasTxt()} para esta hora` : ''}.</p>`;
   el.innerHTML = html;
   if (mapa) atrMapaDesenhar(D);
 }
@@ -2069,19 +2075,88 @@ function atrLinha(x, D, mapa) {
       : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : `costuma ~${t} min`;
     l2 = [horas, cmp].filter(Boolean).join(' · ');
   } else {
-    l2 = x.fut.length > 1 ? `depois ${x.fut.slice(1, 4).map(h0).join(' · ')}${x.fut.length > 4 ? '\u00a0…' : ''}`
-      : x.fut.length ? 'a última de hoje' : x.s.length ? 'Já não há mais sessões hoje'
-      : e.status === 'OPERATING' ? 'Sem horário publicado' : 'Sem sessões hoje';
+    l2 = '🎭 ' + (x.fut.length > 1 ? `depois ${x.fut.slice(1, 4).map(h0).join(' · ')}${x.fut.length > 4 ? '\u00a0…' : ''}`
+      : x.fut.length ? 'a última de hoje' : x.s.length ? 'já não há mais sessões hoje'
+      : e.status === 'OPERATING' ? 'espetáculo, sem horário publicado' : 'sem sessões hoje');
   }
   const l3 = [
     feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
   const toque = mapa && x.q ? `atrFocar('${e.id}')` : `abrirEntidade('${e.id}')`;
-  return `<div class="lv atr${feitas.length ? ' feita' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">` + btnFav(e.id, x.fav)
+  return `<div class="lv atr${at ? '' : ' show'}${feitas.length ? ' feita' : ''}${x.disp ? '' : ' acabou'}" onclick="${toque}">` + btnFav(e.id, x.fav)
     + `<div class="lv-tx"><b>${esc(e.name)} ${x.ela}</b>`
     + (l1 ? `<small class="dist${ATR_O === 'perto' ? ' forte' : ''}">${l1}</small>` : '')
     + (l2 ? `<small>${l2}</small>` : '') + l3 + `</div>${dir}</div>`;
+}
+
+// As favoritas, por hora: a próxima sessão de cada espetáculo; a hora a que
+// uma atração abre (se ainda vai abrir hoje) ou fecha (nas 2 h seguintes).
+// E, à parte, como estão agora as atrações favoritas (a fila, ou parada).
+function atrProximos(D) {
+  const ev = [], agora = [];
+  for (const id of FAVS) {
+    const e = ENT.get(id);
+    if (!e || !atrDoTipo(e)) continue;
+    const q = posEnt(id), ape = q ? minutosAPe(metros(D.ref.p, q)) : null;
+    if (e.entityType === 'ATTRACTION') {
+      const h = HORAS.m[id]?.[D.hoje];
+      agora.push({ e, w: e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null });
+      if (e.status === 'OPERATING' && h?.f && hm2min(h.f) > D.ag && hm2min(h.f) - D.ag <= 120) ev.push({ e, m: hm2min(h.f), oq: 'fecha', ape });
+      else if (e.status === 'CLOSED' && h?.a && hm2min(h.a) > D.ag) ev.push({ e, m: hm2min(h.a), oq: 'abre', ape });
+    } else {
+      let s = sessoesHoje(e);
+      if (!s.length) s = HORAS.m[id]?.[D.hoje]?.s || [];
+      const fut = s.filter((t) => hm2min(t) >= D.ag);
+      if (fut.length) ev.push({ e, m: hm2min(fut[0]), oq: 'sessao', depois: fut.slice(1, 4), ape });
+    }
+  }
+  ev.sort((a, b) => a.m - b.m);
+  agora.sort((a, b) => (a.w == null) - (b.w == null) || (a.w ?? 0) - (b.w ?? 0));
+  return { ev, agora };
+}
+// O cartão aberto: na lista, sim; no mapa, fechado numa linha (o mapa vem primeiro).
+const ATR_PROX = { lista: lsGet('dl_atr_prox', true), mapa: lsGet('dl_atr_prox_m', false) };
+function atrProxToggle(el) {
+  const v = ATR_V === 'mapa' ? 'mapa' : 'lista';
+  ATR_PROX[v] = el.open; lsSet(v === 'mapa' ? 'dl_atr_prox_m' : 'dl_atr_prox', el.open);
+}
+function atrProxHtml(D) {
+  if (!FAVS.size) return '<p class="atr-dica">☆ Marquem as favoritas na estrela: os próximos horários delas aparecem aqui em cima.</p>';
+  const { ev, agora } = atrProximos(D);
+  if (!ev.length && !agora.length) return '';
+  const mapa = ATR_V === 'mapa';
+  const toque = (id) => (mapa && D.lst.some((x) => x.e.id === id && x.q) ? `atrFocar('${id}')` : `abrirEntidade('${id}')`);
+  const linhas = ev.slice(0, 6).map((v) => {
+    const falta = v.m - D.ag;
+    const quando = falta <= 0 ? 'agora' : faltaTxt(falta);
+    let sair = '';
+    if (v.oq !== 'fecha' && v.ape != null) {          // a hora de sair, a pé, com 5 min de folga
+      const s = v.m - v.ape - 5;
+      if (falta < v.ape) sair = `<i class="px-mau">a ${v.ape} min a pé</i>`;
+      else if (s <= D.ag) sair = '<i class="px-mau">🏃 saiam já</i>';
+      else if (s - D.ag <= 30) sair = `<i class="px-sair">saiam às ${minHm(s)}</i>`;
+    }
+    const sub = [v.oq === 'abre' ? `abre ${quando}` : v.oq === 'fecha' ? `fecha ${quando}` : quando,
+      v.ape != null && !sair ? `🚶 ${v.ape} min` : '', sair,
+      v.depois?.length ? `depois ${v.depois.map(h0).join(' · ')}` : ''].filter(Boolean).join(' · ');
+    return `<div class="px${v.oq === 'sessao' ? ' sh' : ''}" onclick="${toque(v.e.id)}"><span class="px-h">${h0(minHm(v.m))}`
+      + `${v.oq !== 'sessao' ? `<small>${v.oq}</small>` : ''}</span><div class="px-tx"><b>${v.oq === 'sessao' ? '🎭 ' : ''}${esc(v.e.name)} ${elaDe(v.e.id)}</b>`
+      + `<small>${sub}</small></div></div>`;
+  }).join('');
+  const chips = agora.map(({ e, w }) => {
+    const st = e.status === 'OPERATING' ? (w != null ? `<b class="c-${corEspera(w)}">${w}</b>` : '<b class="c-curta">✓</b>')
+      : `<b class="c-fech">${ESTADO_TXT[e.status] || '?'}</b>`;
+    return `<button type="button" class="px-ch" onclick="${toque(e.id)}">${esc(e.name)} ${st}</button>`;
+  }).join('');
+  // Fechado: só o próximo, numa linha.
+  const v0 = ev[0], f0 = v0 ? v0.m - D.ag : 0;
+  const prim = v0 ? `<span class="px-1"><b>${h0(minHm(v0.m))}</b> ${esc(v0.e.name)}${v0.oq === 'sessao' ? '' : ' ' + v0.oq} · ${f0 <= 0 ? 'agora' : faltaTxt(f0)}</span>`
+    : '<span class="px-1">a fila agora das favoritas</span>';
+  return `<details class="card atr-prox"${ATR_PROX[mapa ? 'mapa' : 'lista'] ? ' open' : ''} ontoggle="atrProxToggle(this)">`
+    + `<summary><b>★ A seguir<span class="px-t1"> nas favoritas</span></b>${prim}</summary>`
+    + (linhas || '<p class="px-nada">Nada marcado para o resto do dia nas favoritas.</p>')
+    + (chips ? `<div class="px-agora"><small>Fila agora</small>${chips}</div>` : '') + '</details>';
 }
 
 function atrResumoHtml(D) {
@@ -2262,8 +2337,6 @@ function atrVerNoMapa(id) {
   const e = ENT.get(id);
   if (!e) return;
   fecharFolha();
-  ATR_T = e.entityType === 'ATTRACTION' ? 'atr' : 'shows';
-  if (ATR_T === 'shows' && ATR_F === 'ela') ATR_F = 'todas';
   if (ATR_Q && !semAcento(e.name).includes(semAcento(ATR_Q.trim()))) { ATR_Q = ''; ATR_PROC = false; }
   if (!atrPassa(e, planoPorEnt().get(id) || [])) ATR_F = 'todas';
   ATR_V = 'mapa'; lsSet('dl_atr_vista', 'mapa');

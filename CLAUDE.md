@@ -262,9 +262,18 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   a dizer se está abaixo/acima do costume; na folha, quando há menos e mais
   fila (`esperaResumo`). A api.themeparks.wiki não tem previsões para Paris.
 - O separador **Atrações** (secção ECRÃ ATRAÇÕES) é o de andar pelo parque
-  (desde o build 15): as atrações (ou espetáculos) dos DOIS parques, em
-  ☰ Lista ou 🗺️ Mapa (`dl_atr_vista`), por 🚶 Perto / ⏱ Fila (espetáculos:
-  🕒 Hora, a próxima sessão) / A–Z (por parque) (`dl_atr_ord`). `atrDados`
+  (desde o build 15): as atrações E os espetáculos dos DOIS parques, tudo
+  junto (desde o build 17; o espetáculo tem a barra violeta e o 🎭 na linha,
+  e no mapa é violeta), em ☰ Lista ou 🗺️ Mapa (`dl_atr_vista`), por
+  🚶 Perto / ⏱ Espera (os minutos até se poder fazer: a fila, ou o que falta
+  para a próxima sessão; `atrMelhor` com `rk`/`ate`) / A–Z (por parque)
+  (`dl_atr_ord`). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
+  `atrProxHtml`): por hora, a próxima sessão de cada espetáculo favorito
+  (com as seguintes) e a hora a que uma atração favorita abre (se ainda vai
+  abrir hoje) ou fecha (nas 2 h seguintes), com "saiam às HH:MM" (a pé + 5
+  min de folga), "🏃 saiam já" ou "a N min a pé" (já não chegam); e a fila
+  agora das atrações favoritas. Aberto na lista, fechado numa linha no mapa
+  (`dl_atr_prox`, `dl_atr_prox_m`). `atrDados`
   junta tudo (filtrado e ordenado); `atrRef` diz de onde se contam os minutos
   a pé: o GPS (o deste ecrã, `ATG`, liga sozinho se a localização já está
   autorizada, só com o separador à frente; ou o do Agora/Ao vivo/rasto de há
@@ -301,4 +310,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 16, `disneyland-v16`).
+build 17, `disneyland-v17`).
