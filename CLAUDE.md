@@ -279,11 +279,18 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   tira as que ela não pode (`elaPode`).
   **▶ Estamos a fazer agora** (`AQUI`, `dl_aqui`, só nesse telemóvel; na folha
   e no balão do mapa): o cartão azul em cima ("desde as HH:MM", a fila quando
-  chegaram e agora) com "✓ Acabámos" (`aquiAcabar` → `fizemosAgora(id,
-  desde)`: feita à hora a que começaram); a linha e o marcador com contorno
+  chegaram e agora, e "✓ Fica feita às HH:MM") com "✓ Acabámos" (`aquiAcabar`
+  → `fizemosAgora`: feita agora, ou à hora da sessão num espetáculo que já
+  começou); a linha e o marcador com contorno
   azul; as distâncias contam-se dali até haver GPS mais recente (`atrRef`).
-  Começar outra com uma a decorrer pergunta se acabaram a anterior. Esquece-se
-  sozinho passadas 2 h. **✓ Já fizemos, às HH:MM** (`fizemosAs`, na folha):
+  Começar outra com uma a decorrer pergunta se acabaram a anterior. Tem uma
+  hora prevista para acabar (`aquiPrever`): num espetáculo, a sessão por que
+  esperam (se já começou, daí a 10 min; sem sessões, 20 min); numa atração, a
+  fila quando chegaram + 5 min (`AQUI_VOLTA`). A essa hora fica feita sozinha
+  (`aquiVerificar`: no relógio de minuto a minuto, ao voltar à app e ao
+  arrancar, mesmo que tenha estado fechada; à hora da sessão ou à prevista;
+  "assumimos que sim"; se não gravar, tenta de 2 em 2 min). "+15 min"
+  (`aquiMais`) adia. De outro dia, esquece-se sem marcar. **✓ Já fizemos, às HH:MM** (`fizemosAs`, na folha):
   a hora que escolherem hoje (começa na de agora; não aceita o futuro). Em cima, **★ A seguir nas favoritas** (`atrProximos`/
   `atrProxHtml`): por hora, a próxima sessão de cada espetáculo favorito
   (com as seguintes) e a hora a que uma atração favorita abre (se ainda vai
@@ -329,4 +336,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 19, `disneyland-v19`).
+build 20, `disneyland-v20`).

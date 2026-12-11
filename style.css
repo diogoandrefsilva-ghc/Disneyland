@@ -361,6 +361,9 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .aq-tx b { display: block; font-size: 15px; margin: 1px 0; }
 .aq-tx small { display: block; font-size: 12px; color: var(--mu); }
 .aq-tx small:first-child { color: #2f5bb7; font-weight: 700; }
+.aq-tx small.aq-ate { color: #136b45; font-weight: 600; margin-top: 2px; }
+.aq-tx small.aq-ate .lnk, .ent-aq .lnk { font-size: 12px; }
+.ent-aq small { color: #136b45; font-weight: 600; }
 .aq-fim { flex: none; width: auto; margin: 0; padding: 10px 12px; font-size: 14px; }
 .aq-x { flex: none; border: 0; background: none; color: var(--mu); font-size: 18px; padding: 6px 2px 6px 4px; }
 /* Atrações: ordem e vista, de onde se conta, e o que fica no fim */

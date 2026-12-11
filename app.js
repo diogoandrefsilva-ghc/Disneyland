@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 19;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 20;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1784,7 +1784,7 @@ function abrirEntidade(id) {
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
     ${naos.length ? `<p class="nao-txt">✗ Não fizemos: ${naos.map((i) => `${diaCurto(i.dia)}${i.hora ? ' ' + h0(hhmm(i.hora)) : ''}`).join(', ')}</p>` : ''}
     ${!viagem ? '' : aq && aq.id === id
-    ? `<p class="ent-aq">▶ A fazer agora · desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})</p>
+    ? `<p class="ent-aq">▶ A fazer agora · desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})<br><small>${aquiFimHtml(aq)}</small></p>
       <div class="ent-fiz"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
       <button type="button" class="btn-sec" onclick="aquiCancelar()">✕ Afinal não</button></div>`
     : `<div class="ent-fiz"><button type="button" class="btn-sec btn-aqui" onclick="aquiComecar('${id}')">▶ Estamos a fazer agora</button></div>
@@ -1801,12 +1801,13 @@ function abrirEntidade(id) {
 // Fizemos agora (ou a uma hora de hoje, `desde`, em ms): marca o item de hoje
 // (o mais perto dessa hora) ou, se não estava no plano, junta-o já feito a
 // essa hora (fica o registo). Acaba o "estamos a fazer agora" dessa atração.
-async function fizemosAgora(id, desde) {
+// op.auto: o "a fazer agora" chegou à hora prevista (aquiVerificar): não
+// fecha a folha nem mostra erros. Devolve se gravou.
+async function fizemosAgora(id, desde, op = {}) {
   const e = ENT.get(id), a = agoraEm(TZ);
-  if (!e || !DIAS.includes(a.data)) return;
-  if (AQUI && AQUI.id === id) { AQUI = null; lsSet('dl_aqui', null); }
+  if (!e || !DIAS.includes(a.data)) return false;
   const quando = new Date(desde || Date.now()).toISOString(), hm = hmLocal(quando, TZ);
-  const dur = desde && Date.now() - desde > 60000 ? Math.round((Date.now() - desde) / 60000) : null;
+  const dur = !op.auto && desde && Date.now() - desde > 60000 ? Math.round((Date.now() - desde) / 60000) : null;
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
   // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora)
   const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito)
@@ -1823,8 +1824,13 @@ async function fizemosAgora(id, desde) {
       ordenarPlano();
     }
     lsSet('dl_plano', PLANO);
-    fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${dur ? ` (há ${dur} min)` : ''}`); renderAtual();
-  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+    if (AQUI && AQUI.id === id) { AQUI = null; lsSet('dl_aqui', null); }
+    if (op.auto) {
+      toast(`✓ ${e.name} · feita às ${h0(hm)} (assumimos que sim)`);
+      if ($('folha').hidden) renderAtual();
+    } else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${dur ? ` (há ${dur} min)` : ''}`); renderAtual(); }
+    return true;
+  } catch (err) { if (!op.auto) toast('Não gravou: ' + err.message, 1); return false; }
 }
 async function adicionarEntidade(id) {
   const e = ENT.get(id);
@@ -1848,8 +1854,8 @@ async function adicionarEntidade(id) {
    próxima sessão de um espetáculo) · 🔥 Top (as com mais fila em média nestes
    dias: procuraRank, a classificação que há) · A–Z (por parque: a lista do
    que já fizemos). 📏 A altura mínima (ALTURAS, pelo nome) e, se disseram
-   quanto ela mede (dl_altura), se ela pode. ▶ "Estamos a fazer agora" (AQUI)
-   e "✓ Já fizemos, às HH:MM" na folha. Em Perto e Espera os dois parques vão juntos e o que não está a
+   quanto ela mede (dl_altura), se ela pode. ▶ "Estamos a fazer agora" (AQUI,
+   que fica feita sozinha à hora prevista) e "✓ Já fizemos, às HH:MM" na folha. Em Perto e Espera os dois parques vão juntos e o que não está a
    funcionar (ou já não tem sessões hoje) fica no fim, em "Fechadas agora";
    antes disso, fechados em "Mais tarde hoje", os espetáculos cuja próxima
    sessão é daqui a mais de 1 h (TARDE_MIN): perto não chega, tem de ser já.
@@ -1946,32 +1952,85 @@ function procuraRank() {
 
 // ── "Estamos a fazer agora" ──
 // A atração (ou espetáculo) onde estão: na fila, a andar, a ver. Só neste
-// telemóvel (dl_aqui). Fica em cima no ecrã, as distâncias contam-se a partir
-// dela (enquanto não houver GPS mais recente) e "✓ Acabámos" marca-a feita à
-// hora a que começaram (fizemosAgora). Esquece-se sozinha passadas 2 h.
-let AQUI = lsGet('dl_aqui', null);              // { id, desde, w }
-const AQUI_MAX = 2 * 3600000;
+// telemóvel (dl_aqui). Fica em cima no ecrã e as distâncias contam-se a partir
+// dela (enquanto não houver GPS mais recente). Tem uma hora prevista para
+// acabar (fim): num espetáculo, a sessão por que esperam (a de 12:00, se
+// começaram às 11:42; se já tinha começado, daí a 10 min); numa atração, a
+// fila que dizia quando chegaram + 5 min de volta (sem fila: a de costume, ou
+// 15). Chegada essa hora fica feita sozinha (aquiVerificar, mesmo que a app
+// tenha estado fechada), à hora da sessão ou à prevista; "+15 min" adia.
+// "✓ Acabámos" marca-a já (à hora da sessão, num espetáculo que já começou).
+let AQUI = lsGet('dl_aqui', null);              // { id, desde, w, fim, feitoEm, ses }
+const AQUI_VOLTA = 5;                           // min de volta numa atração, depois da fila
+function aquiPrever(e, desde) {
+  const a = agoraEm(TZ), ag = a.min, min = (m) => desde + m * 60000;
+  if (e.entityType !== 'ATTRACTION') {
+    let s = sessoesHoje(e);
+    if (!s.length) s = HORAS.m[e.id]?.[a.data]?.s || [];
+    const ses = s.find((t) => hm2min(t) >= ag - 10);
+    if (ses) { const f = hm2min(ses) - ag; return { fim: min(Math.max(f, 10)), feitoEm: min(f), ses }; }
+    return { fim: min(20), feitoEm: null, ses: null };
+  }
+  const w = e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? esperaTipica(e.id, ag) ?? 15 : 15;
+  return { fim: min(w + AQUI_VOLTA), feitoEm: null, ses: null };
+}
 function aquiAtual() {
-  if (AQUI && !(Date.now() - AQUI.desde < AQUI_MAX)) { AQUI = null; lsSet('dl_aqui', null); }
+  // De outro dia: esquece-se (não se marca nada).
+  if (AQUI && dataEmParis(new Date(AQUI.desde).toISOString()) !== agoraEm(TZ).data) { AQUI = null; lsSet('dl_aqui', null); }
+  if (AQUI && !AQUI.fim) AQUI.fim = AQUI.desde + ((AQUI.w ?? 15) + AQUI_VOLTA) * 60000;   // de um build anterior
+  if (AQUI && Date.now() >= AQUI.fim) setTimeout(aquiVerificar, 0);
   return AQUI && ENT.has(AQUI.id) ? AQUI : null;
 }
+// Chegou a hora prevista: fica feita (se não gravar, tenta outra vez daqui a 2 min).
+let _aquiAuto = false;
+async function aquiVerificar() {
+  const a = AQUI;
+  if (!a || _aquiAuto || !a.fim || Date.now() < a.fim || !ENT.has(a.id)) return;
+  if (a.falhou && Date.now() - a.falhou < 120000) return;
+  _aquiAuto = true;
+  try {
+    const ok = await fizemosAgora(a.id, Math.min(a.feitoEm || a.fim, Date.now()), { auto: true });
+    if (!ok && AQUI === a) { a.falhou = Date.now(); lsSet('dl_aqui', a); }
+  } finally { _aquiAuto = false; }
+}
+// A hora a que fica feita quando dizem "Acabámos" (ou começam outra): a da
+// sessão num espetáculo que já começou; senão, agora.
+const aquiFeitoEm = (a) => (a.feitoEm && a.feitoEm <= Date.now() ? a.feitoEm : undefined);
 async function aquiComecar(id) {
   const e = ENT.get(id);
   if (!e) return;
   const a = aquiAtual();
-  if (a && a.id !== id && confirm(`Acabaram ${ENT.get(a.id).name}? OK marca-a como feita.`)) await fizemosAgora(a.id, a.desde);
-  AQUI = { id, desde: Date.now(), w: e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null };
+  if (a && a.id !== id && confirm(`Acabaram ${ENT.get(a.id).name}? OK marca-a como feita.`)) await fizemosAgora(a.id, aquiFeitoEm(a));
+  const desde = Date.now();
+  AQUI = { id, desde, w: e.status === 'OPERATING' ? e.queue?.STANDBY?.waitTime ?? null : null, ...aquiPrever(e, desde) };
   lsSet('dl_aqui', AQUI);
   fecharFolha();
   if (AM.map) AM.map.closePopup();
-  toast(`▶ ${e.name} · desde as ${h0(agoraEm(TZ).hm)}`);
+  toast(`▶ ${e.name} · fica feita às ${h0(hmLocal(new Date(AQUI.fim).toISOString(), TZ))}`);
   renderAtual();
 }
 async function aquiAcabar() {
   const a = aquiAtual();
-  if (a) await fizemosAgora(a.id, a.desde);
+  if (a) await fizemosAgora(a.id, aquiFeitoEm(a));
 }
 function aquiCancelar() { AQUI = null; lsSet('dl_aqui', null); fecharFolha(); renderAtual(); }
+// Ainda não acabou: mais 15 min (a contar de agora, se a hora já passou).
+function aquiMais() {
+  const a = aquiAtual();
+  if (!a) return;
+  a.fim = Math.max(a.fim, Date.now()) + 15 * 60000;
+  delete a.falhou;
+  lsSet('dl_aqui', a);
+  toast(`Fica feita às ${h0(hmLocal(new Date(a.fim).toISOString(), TZ))}`);
+  if (!$('folha').hidden && $('ent-fav')?.dataset.id === a.id) abrirEntidade(a.id);
+  renderAtual();
+}
+// "Fica feita às 12:00 (a sessão)" + o "+15 min".
+function aquiFimHtml(a) {
+  const h = h0(hmLocal(new Date(a.fim).toISOString(), TZ));
+  const porque = a.ses && a.feitoEm && a.fim - a.feitoEm < 60000 ? ' (a sessão)' : ENT.get(a.id)?.entityType === 'ATTRACTION' ? ' (fila + volta)' : '';
+  return `✓ Fica feita às ${h}${porque} · <button type="button" class="lnk" onclick="event.stopPropagation();aquiMais()">+15 min</button>`;
+}
 // "✓ Já fizemos, às HH:MM" (hoje): a hora da caixa, que começa na de agora.
 function fizemosAs(id) {
   const v = $('ent-fiz-h')?.value, a = agoraEm(TZ);
@@ -2226,7 +2285,7 @@ function atrLinha(x, D, mapa) {
       : e.status === 'OPERATING' ? 'espetáculo, sem horário publicado' : 'sem sessões hoje');
   }
   const l3 = [
-    x.aqui ? `<small class="aq">▶ A fazer agora · ${esc(haQuanto(AQUI.desde))}</small>` : '',
+    x.aqui ? `<small class="aq">▶ A fazer agora · fica feita às ${h0(hmLocal(new Date(AQUI.fim).toISOString(), TZ))}</small>` : '',
     feitas.length ? `<small class="feita">✓ Já fizemos · ${feitas.map((i) => feitaQuando(i, D.hoje)).join(' · ')}</small>` : '',
     CRIANCA[e.id] ? `<small>${esc(CRIANCA[e.id])}</small>` : '',
   ].join('');
@@ -2278,7 +2337,8 @@ function atrProxHtml(D) {
     const falta = v.m - D.ag;
     const quando = falta <= 0 ? 'agora' : faltaTxt(falta);
     let sair = '';
-    if (v.oq !== 'fecha' && v.ape != null) {          // a hora de sair, a pé, com 5 min de folga
+    if (AQUI && AQUI.id === v.e.id) sair = '<i class="px-sair">▶ estão lá</i>';
+    else if (v.oq !== 'fecha' && v.ape != null) {     // a hora de sair, a pé, com 5 min de folga
       const s = v.m - v.ape - 5;
       if (falta < v.ape) sair = `<i class="px-mau">a ${v.ape} min a pé</i>`;
       else if (s <= D.ag) sair = '<i class="px-mau">🏃 saiam já</i>';
@@ -2315,7 +2375,7 @@ function atrAquiHtml() {
   const fila = [a.w != null ? `a fila dizia ${a.w} min quando chegaram` : '', w != null && w !== a.w ? `agora diz ${w}` : ''].filter(Boolean).join(' · ');
   return `<div class="card atr-aqui" onclick="abrirEntidade('${a.id}')"><div class="aq-tx">`
     + `<small>▶ A fazer agora · desde as ${h0(hmLocal(new Date(a.desde).toISOString(), TZ))} (${esc(haQuanto(a.desde))})</small>`
-    + `<b>${esc(e.name)} ${elaDe(a.id)}</b>${fila ? `<small>${fila}</small>` : ''}</div>`
+    + `<b>${esc(e.name)} ${elaDe(a.id)}</b>${fila ? `<small>${fila}</small>` : ''}<small class="aq-ate">${aquiFimHtml(a)}</small></div>`
     + '<button type="button" class="btn-pri aq-fim" onclick="event.stopPropagation();aquiAcabar()">✓ Acabámos</button>'
     + '<button type="button" class="aq-x" aria-label="Afinal não" onclick="event.stopPropagation();aquiCancelar()">✕</button></div>';
 }
@@ -3574,14 +3634,15 @@ function arrancarApp() {
   renderAtual();
   iniciarPuxar();
   atualizarTudo(false);
+  setTimeout(aquiVerificar, 5000);               // o "a fazer agora" que passou da hora com a app fechada
   // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
   // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
   setInterval(() => {
-    if (document.visibilityState === 'visible') { carregarTudo(false); rastoAmostra(); }
+    if (document.visibilityState === 'visible') { carregarTudo(false); rastoAmostra(); aquiVerificar(); }
   }, 60000);
   rastoAmostra();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { atualizarTudo(false); rastoAmostra(); } else { pararGeo(); agGeoParar(); atrGeoParar(); }
+    if (document.visibilityState === 'visible') { atualizarTudo(false); rastoAmostra(); setTimeout(aquiVerificar, 4000); } else { pararGeo(); agGeoParar(); atrGeoParar(); }
   });
   window.addEventListener('online', () => atualizarTudo(false));
   window.addEventListener('hashchange', () => irParaHash());
