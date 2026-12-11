@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 25;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 26;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -524,6 +524,9 @@ async function carregarHoras(forcar) {
             else if (!o.s.includes(a)) o.s.push(a);      // "Performance Time": uma sessão
           }
           for (const o of Object.values(h)) { o.s.sort(); if (o.p) o.p.sort((x, y) => x[0].localeCompare(y[0])); }
+          // os dias da viagem que já passaram ficam (a fonte já não os dá): são
+          // as sessões que dão a hora oficial das feitas desses dias
+          for (const [d, o] of Object.entries(HORAS.m[id] || {})) if (!h[d] && DIAS.includes(d) && d < agoraEm(TZ).data) h[d] = o;
           m[id] = h; ok++;
         } catch (e) { }
       }));
@@ -896,12 +899,36 @@ function cartaoItem(it, eHoje, comLocal = true) {
   </div>`;
 }
 
-// Quando ficou feito: "às 10:12" (no dia `dia`) ou "sex 11 às 10:12"; sem
+// Quando ficou feito: "às 17:45" (no dia `dia`) ou "Sex 11 às 17:45"; sem
 // a hora gravada (marcado antes de haver feito_em), a hora do plano.
 function feitoTxt(it, dia) {
-  if (!it.feito_em) return `${dia === it.dia ? '' : diaCurto(it.dia) + ' '}${it.hora ? h0(hhmm(it.hora)) : ''}`.trim();
-  const d = dataEmParis(it.feito_em);
-  return `${d === dia ? '' : diaCurto(d) + ' '}às ${h0(hmLocal(it.feito_em, TZ))}`;
+  const { d, hm } = horaFeita(it);
+  if (!it.feito_em) return `${dia === it.dia ? '' : diaCurto(it.dia) + ' '}${hm ? h0(hm) : ''}`.trim();
+  return `${d === dia ? '' : diaCurto(d) + ' '}às ${h0(hm)}`;
+}
+// ── a hora oficial de "já fizemos" (desde o build 26) ──
+// Um espetáculo fez-se a uma das sessões desse dia: a última que já tinha
+// começado. Uma atração (sem sessões) faz-se a um quarto de hora: o de antes.
+// É o que se grava (fizemosAgora, venha de onde vier: o "Já fizemos, às", o
+// "Fizemos" do mapa, o "Acabámos", o "a fazer agora" que acabou sozinho) e o
+// que se mostra das que se gravaram antes com a hora do toque (um desfile das
+// 17:45 marcado às 18:08). folga: uma sessão que começa daqui a ≤ N min conta.
+const QUARTO = 15;
+const sessoesDia = (e, dia) => (e ? proxSessoes(e, dia).map(hhmm) : []);
+function horaOficial(e, dia, m, folga = 0) {
+  const s = sessoesDia(e, dia).filter((t) => hm2min(t) <= m + folga);
+  if (s.length) return { hm: s[s.length - 1], ses: true };
+  return { hm: somarMin('00:00', Math.floor(m / QUARTO) * QUARTO), ses: false };
+}
+// { d: o dia, hm: a hora oficial, ses: é a de uma sessão } de um item feito.
+// Um espetáculo sem sessões conhecidas para esse dia fica com a hora gravada.
+function horaFeita(it) {
+  const d = it.feito_em ? dataEmParis(it.feito_em) : it.dia;
+  const hm = it.feito_em ? hmLocal(it.feito_em, TZ) : it.hora ? hhmm(it.hora) : '';
+  const e = hm && it.entidade_id && (it.tipo === 'atracao' || it.tipo === 'espetaculo') ? ENT.get(it.entidade_id) : null;
+  if (!e) return { d, hm, ses: false };
+  const o = horaOficial(e, d, hm2min(hm));
+  return o.ses || e.entityType === 'ATTRACTION' ? { d, ...o } : { d, hm, ses: false };
 }
 // O círculo à direita do cartão: o que ainda vem marca-se feito à mão (já
 // fizemos, antes da hora); o que já está feito (pela hora ou à mão) pergunta
@@ -1936,7 +1963,7 @@ function abrirEntidade(id) {
   ].join('');
   // o registo (só durante a viagem)
   const reg = [
-    feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitoTxt(i, '')).join(', ')}`, 'ok') : '',
+    feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitaQuando(i, hoje)).join(', ')}`, 'ok') : '',
     ...marcs.map((i) => row('sino', `<b>Marcação: ${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> <small>· ${lembrarTxt(i.lembrar_min).slice(3)}</small>`, 'marc', `abrirMarcacao(${i.id})`)),
   ].join('');
   const fazer = !viagem ? '' : aq && aq.id === id
@@ -1947,9 +1974,7 @@ function abrirEntidade(id) {
     : `<div class="ent-grupo">
       <button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
         <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
-      <div class="eg"><button type="button" class="eg-bt" onclick="fizemosAs('${id}')"><span class="eg-ic verde">${ic('check')}</span>
-        <span class="eg-tx"><b>Já fizemos, às</b><small>Escolham a hora ao lado</small></span></button>
-        <input id="ent-fiz-h" type="time" value="${a.hm}" aria-label="A que horas"></div></div>`;
+      ${fizHorasHtml(e)}</div>`;
   abrirFolha(`<div class="ent-topo"><button type="button" class="ent-x" aria-label="Fechar" onclick="fecharFolha()">${ic('x')}</button></div>
     ${fotoHero(e)}
     ${stats}
@@ -1962,14 +1987,16 @@ function abrirEntidade(id) {
 }
 // Fizemos agora (ou a uma hora de hoje, `desde`, em ms): marca o item de hoje
 // (o mais perto dessa hora) ou, se não estava no plano, junta-o já feito a
-// essa hora (fica o registo). Acaba o "estamos a fazer agora" dessa atração.
-// op.auto: o "a fazer agora" chegou à hora prevista (aquiVerificar): não
-// fecha a folha nem mostra erros. Devolve se gravou.
+// essa hora (fica o registo). A hora que fica é a oficial (horaOficial): a da
+// sessão num espetáculo, o quarto de hora numa atração. Acaba o "estamos a
+// fazer agora" dessa atração. op.auto: o "a fazer agora" chegou à hora
+// prevista (aquiVerificar): não fecha a folha nem mostra erros. Devolve se gravou.
 async function fizemosAgora(id, desde, op = {}) {
   const e = ENT.get(id), a = agoraEm(TZ);
   if (!e || !DIAS.includes(a.data)) return false;
-  const quando = new Date(desde || Date.now()).toISOString(), hm = hmLocal(quando, TZ);
-  const dur = !op.auto && desde && Date.now() - desde > 60000 ? Math.round((Date.now() - desde) / 60000) : null;
+  // (agora: uma sessão que começa daqui a ≤5 min já conta)
+  const of = horaOficial(e, a.data, desde ? minDeTs(desde) : a.min, desde ? 0 : PROX_JA);
+  const hm = of.hm, quando = isoParis(a.data, hm);
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
   // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora;
   // o 🎯 objetivo de hoje, se há, primeiro)
@@ -1991,7 +2018,7 @@ async function fizemosAgora(id, desde, op = {}) {
     if (op.auto) {
       toast(`✓ ${e.name} · feita às ${h0(hm)} (assumimos que sim)`);
       if ($('folha').hidden) renderAtual();
-    } else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${dur ? ` (há ${dur} min)` : ''}`); renderAtual(); }
+    } else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`); renderAtual(); }
     return true;
   } catch (err) { if (!op.auto) toast('Não gravou: ' + err.message, 1); return false; }
 }
@@ -2036,6 +2063,7 @@ let ATR_TARDE = false;                          // "Mais tarde hoje" aberto
 // agora: em Perto e Espera vai para "Mais tarde hoje" (e no mapa fica apagado).
 const TARDE_MIN = 60;
 let ATR_PROC = false;                           // a caixa de procurar à vista
+let ATR_FD = '';                                // ✓ Feitas: o dia à vista ('' = todos)
 const ENTRADA = [48.869298, 2.780358];          // entre as entradas dos dois parques
 const PARQUES_B = [[48.8622, 2.7700], [48.8758, 2.7850]];
 const ESTADO_TXT = { DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'obras' };
@@ -2049,8 +2077,9 @@ const nomeOrdem = (n) => semAcento(n).replace(/^[^a-z0-9]+/, '');
 const elaDe = (id) => favDe(id) || (id in CRIANCA ? '👧' : '');
 // Feita = marcada (à mão, "Fizemos agora", o rasto), não só passada da hora.
 const feitaMao = (i) => i.feito && !i.nao_feito;
-// Quando: "hoje às 10:12", "qui 10 às 9:10".
-const feitaQuando = (i, hoje) => { const t = feitoTxt(i, hoje); return /^(\d|às)/.test(t) ? 'hoje ' + t : t; };
+// Quando (a hora oficial): "hoje às 17:45", "ontem às 20:30", "qua 9 às 9:15".
+const diaPassTxt = (d, hoje) => (d === hoje ? 'hoje' : diaSeguinte(d) === hoje ? 'ontem' : diaCurto(d).toLowerCase());
+const feitaQuando = (i, hoje) => { const { d, hm } = horaFeita(i); return diaPassTxt(d, hoje) + (hm ? ` às ${h0(hm)}` : ''); };
 
 // ── a altura dela (só neste telemóvel) e a altura mínima de cada atração ──
 let ALTURA_ELA = lsGet('dl_altura', null);      // cm
@@ -2286,13 +2315,30 @@ function aquiFimHtml(a) {
   const porque = a.ses && a.feitoEm && a.fim - a.feitoEm < 60000 ? ' (a sessão)' : ENT.get(a.id)?.entityType === 'ATTRACTION' ? ' (fila + volta)' : '';
   return `✓ Fica feita às ${h}${porque} · <button type="button" class="lnk" onclick="event.stopPropagation();aquiMais()">+15 min</button>`;
 }
-// "✓ Já fizemos, às HH:MM" (hoje): a hora da caixa, que começa na de agora.
+// "✓ Já fizemos, às HH:MM" (hoje), só com as horas oficiais: num espetáculo
+// (ou atração com sessões), as sessões de hoje que já começaram; sem sessões,
+// de 15 em 15 min, desde que abriu (o horário dela, senão o do parque) até
+// agora. Vem escolhida a mais recente.
+function fizHoras(e) {
+  const a = agoraEm(TZ), s = sessoesDia(e, a.data);
+  if (s.length) return { l: s.filter((t) => hm2min(t) <= a.min), ses: s };
+  const j = objJanela(e, a.data), l = [];
+  for (let m = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO; m <= a.min; m += QUARTO) l.push(somarMin('00:00', m));
+  return { l, ses: null, abre: j ? j.a : null };
+}
+function fizHorasHtml(e) {
+  const { l, ses, abre } = fizHoras(e);
+  const sub = l.length ? (ses ? 'Só as sessões de hoje que já começaram' : 'De 15 em 15 min, até agora')
+    : ses ? `A 1.ª sessão de hoje é às ${h0(ses[0])}` : abre ? `Ainda não abriu: abre às ${h0(abre)}` : 'Ainda não abriu';
+  return `<div class="eg${l.length ? '' : ' off'}"><button type="button" class="eg-bt" onclick="fizemosAs('${e.id}')"${l.length ? '' : ' disabled'}>`
+    + `<span class="eg-ic verde">${ic('check')}</span><span class="eg-tx"><b>Já fizemos, às</b><small>${sub}</small></span></button>`
+    + (l.length ? `<select id="ent-fiz-h" aria-label="A que horas">${l.map((t, i) => `<option value="${t}"${i === l.length - 1 ? ' selected' : ''}>${h0(t)}</option>`).join('')}</select>` : '')
+    + '</div>';
+}
 function fizemosAs(id) {
-  const v = $('ent-fiz-h')?.value, a = agoraEm(TZ);
-  if (!v) { fizemosAgora(id); return; }
-  const dif = a.min - hm2min(v);
-  if (dif < -2) { toast('Essa hora ainda não chegou', 1); return; }
-  fizemosAgora(id, dif > 2 ? Date.now() - dif * 60000 : undefined);
+  const v = $('ent-fiz-h')?.value;
+  if (!v) return;
+  fizemosAgora(id, Date.now() - (agoraEm(TZ).min - hm2min(v)) * 60000);
 }
 
 // ── as favoritas ──
@@ -2428,6 +2474,7 @@ function parqueOnde(ref) {
 
 function atrOrdem(o) { ATR_O = o; lsSet('dl_atr_ord', o); renderAtracoes(); }
 function atrFiltro(f) { ATR_F = f; renderAtracoes(); }
+function atrFeitasDia(d) { ATR_FD = d; renderAtracoes(); }
 function atrProcurar() {
   if (ATR_PROC || ATR_Q) { ATR_PROC = false; ATR_Q = ''; renderAtracoes(); return; }
   ATR_PROC = true; renderAtracoes();
@@ -2437,8 +2484,14 @@ function atrProcurar() {
 function renderAtracoes() {
   // A escrever na caixa de procurar: só a lista (senão fugia o teclado).
   if (document.activeElement?.id === 'atr-q' && $('atr-lista')) { atrLista(); return; }
-  let html = `<div class="atr-ctl"><div class="seg mini">${[['perto', '🚶 Perto'], ['espera', '⏱ Espera'], ['top', '🔥 Top'], ['az', 'A–Z']]
-    .map(([o, t]) => `<button type="button" class="${ATR_O === o ? 'on' : ''}" onclick="atrOrdem('${o}')">${t}</button>`).join('')}</div></div>`;
+  // Em ✓ Feitas, no lugar da ordem, os dias (a lista é por dia e hora).
+  const hoje = agoraEm(TZ).data, fds = ATR_F === 'feitas' ? feitasDias() : null;
+  if (fds && !fds.includes(ATR_FD)) ATR_FD = '';
+  const seg = fds ? [['', 'Todos'], ...fds.map((d) => [d, diaPassTxt(d, hoje).replace(/^./, (c) => c.toUpperCase())])]
+    .map(([d, t]) => `<button type="button" class="${ATR_FD === d ? 'on' : ''}" onclick="atrFeitasDia('${d}')">${t}</button>`).join('')
+    : [['perto', '🚶 Perto'], ['espera', '⏱ Espera'], ['top', '🔥 Top'], ['az', 'A–Z']]
+      .map(([o, t]) => `<button type="button" class="${ATR_O === o ? 'on' : ''}" onclick="atrOrdem('${o}')">${t}</button>`).join('');
+  let html = `<div class="atr-ctl"><div class="seg mini">${seg}</div></div>`;
   html += '<div id="atr-ref" class="atr-ref"></div>';
   html += `<div class="chips atr-chips"><button type="button" class="chip${ATR_PROC || ATR_Q ? ' on' : ''}" aria-label="Procurar" onclick="atrProcurar()">🔎${ATR_PROC || ATR_Q ? ' ✕' : ''}</button>`
     + [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['feitas', '✓ Feitas']]
@@ -2481,7 +2534,8 @@ function atrLista() {
   if (obEl) obEl.innerHTML = ATR_PROC || ATR_Q ? '' : objCartaoHtml(D);
   const linhas = (l) => `<div class="lista">${l.map((x) => atrLinha(x, D)).join('')}</div>`;
   let html = '';
-  if (ATR_O === 'az') {
+  if (ATR_F === 'feitas') html = feitasHtml(D);
+  else if (ATR_O === 'az') {
     for (const c of ['dlp', 'daw']) {
       const l = D.lst.filter((x) => x.e.parque === c);
       if (l.length) html += `<h4 class="atr-pq">${PARQUES[c].ic} ${esc(PARQUES[c].nome)} <small>${l.length} · hoje ${horarioTxt(c, D.hoje)}</small></h4>` + linhas(l);
@@ -2503,9 +2557,38 @@ function atrLista() {
   }
   if (!D.lst.length) html = `<div class="vazio">${(LIVE.dlp || []).length ? 'Nada com este filtro.' : 'Sem dados ainda. Puxa o ecrã para baixo para atualizar.'}</div>`;
   html += atrResumoHtml(D);
-  html += `<p class="rodape">⏱ À direita, a fila agora (nos espetáculos 🎭, a próxima sessão)${Object.keys(ESP.m).length
+  html += ATR_F === 'feitas' ? '<p class="rodape">✓ À direita, a hora a que a fizeram: num espetáculo 🎭, a da sessão; numa atração, ao quarto de hora.</p>'
+    : `<p class="rodape">⏱ À direita, a fila agora (nos espetáculos 🎭, a próxima sessão)${Object.keys(ESP.m).length
     ? `; o "costume" é a ${espDiasTxt()} para esta hora` : ''}.</p>`;
   el.innerHTML = html;
+}
+
+// ── ✓ Feitas: o diário ──
+// O que marcaram como feito, por dia (o mais recente em cima) e, em cada dia,
+// pela hora oficial (horaFeita: a da sessão, ou o quarto de hora). Todas
+// iguais: sem o estado de agora (fila, fechada, "fecha às"), que aqui só
+// baralhava. Uma feita duas vezes aparece duas vezes.
+function feitasDias() {
+  return [...new Set(PLANO.filter((i) => feitaMao(i) && i.entidade_id && ENT.has(i.entidade_id) && atrDoTipo(ENT.get(i.entidade_id)))
+    .map((i) => horaFeita(i).d))].sort();
+}
+function feitasHtml(D) {
+  const l = D.lst.flatMap((x) => x.feitas.map((i) => ({ x, i, ...horaFeita(i) }))).filter((f) => !ATR_FD || f.d === ATR_FD);
+  const dias = [...new Set(l.map((f) => f.d))].sort().reverse();
+  return dias.map((d) => {
+    const fs = l.filter((f) => f.d === d).sort((a, b) => (a.hm || '99').localeCompare(b.hm || '99') || nomeOrdem(a.x.e.name).localeCompare(nomeOrdem(b.x.e.name)));
+    const rot = diaPassTxt(d, D.hoje).replace(/^./, (c) => c.toUpperCase());
+    return `<h4 class="atr-pq">${rot} <small>${rot.startsWith('Hoje') || rot.startsWith('Ontem') ? diaCurto(d).toLowerCase() + ' · ' : ''}`
+      + `${fs.length} feita${fs.length > 1 ? 's' : ''}</small></h4><div class="lista">${fs.map((f) => feitaLinha(f)).join('')}</div>`;
+  }).join('');
+}
+function feitaLinha({ x, i, hm, ses }) {
+  const { e } = x, show = e.entityType === 'SHOW', t = terraDe(e);
+  const onde = [t ? t[0] : show ? 'Espetáculo' : 'Atração', PARQUES[e.parque]?.curto].filter(Boolean).join(' · ');
+  return `<div class="lv atr feita${show ? ' show' : ''}" onclick="abrirEntidade('${e.id}')">` + btnFav(e.id, x.fav) + fotoMini(e)
+    + `<div class="lv-tx"><b>${esc(e.name)} ${x.ela}</b><small>${show ? '🎭 ' : ''}${esc(onde)}</small>`
+    + (i.objetivo ? '<small class="ob">🎯 Era objetivo do dia</small>' : '')
+    + `</div><span class="sess feita-h"><b>${hm ? h0(hm) : '—'}</b><small>${ses ? 'a sessão' : '✓ feita'}</small></span></div>`;
 }
 
 function atrLinha(x, D) {
@@ -2526,7 +2609,10 @@ function atrLinha(x, D) {
     const h = HORAS.m[e.id]?.[D.hoje];
     let horas = '';
     if (h && h.a && h.f) {     // só quando conta: fecha daqui a pouco, ou ainda vai abrir
-      if (e.status === 'OPERATING' && hm2min(h.f) - D.ag <= 90) horas = `<i class="mais">fecha às ${h0(h.f)}</i>`;
+      // (a funcionar depois da hora de fecho: o /live manda, não se diz nada;
+      // 11/12: o horário dizia 21:00 e às 22:30 ainda havia filas)
+      const fh = hm2min(h.f) - D.ag;
+      if (e.status === 'OPERATING' && fh > 0 && fh <= 90) horas = `<i class="mais">fecha às ${h0(h.f)}</i>`;
       else if (e.status === 'CLOSED' && D.ag < hm2min(h.a)) horas = `abre às ${h0(h.a)}`;
     }
     const { w, t } = x;
@@ -3053,8 +3139,8 @@ async function objEsquecer() {
 // botões, enquanto é objetivo nalgum dia que falta, o painel (#ent-obj): os
 // dias (cada um liga e desliga) e, para cada dia, a hora, opcional, e só as
 // que existem: num espetáculo, as sessões desse dia (hoje, as que ainda vêm);
-// numa atração, uma hora dentro do horário em que está aberta. Hora livre só
-// quando não se sabe o horário (sessões ainda não publicadas, ou sem horário).
+// numa atração, um quarto de hora dentro do horário em que está aberta (o
+// mesmo, de 15 em 15 min, quando não se sabem as sessões de um espetáculo).
 const OBJ_OCUP = new Set();                       // `${id}|${dia}` a gravar (dois toques não fazem dois)
 const objDiaBase = () => { const d = objDias(), h = agoraEm(TZ).data; return d.includes(h) ? h : d[0] || null; };
 const objDe = (id, dia) => PLANO.find((o) => eObjetivo(o) && o.entidade_id === id && o.dia === dia) || null;
@@ -3091,7 +3177,17 @@ function objHorasHtml(e, o, hoje, comDia) {
   const feito = objFeitoIt(o);
   if (feito) return `<div class="eo-h">${rot}<span class="ok-txt">✓ Feito ${esc(feitoTxt(feito, dia))}</span></div>`;
   const ch = (v, t, on) => `<button type="button" class="eo-c${on ? ' on' : ''}" onclick="objHora(${o.id}, ${v ? `'${v}'` : 'null'})">${t}</button>`;
-  const livre = (min, max) => `<label class="eo-tl">ou às <input type="time" class="eo-t${h ? ' on' : ''}" value="${h || ''}"${min ? ` min="${min}"` : ''}${max ? ` max="${max}"` : ''} onchange="objHoraLivre(${o.id}, this)"></label>`;
+  // Sem sessões: de 15 em 15 min, dentro do horário (hoje, só as que ainda vêm).
+  const livre = (j) => {
+    let de = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO, ate = hm2min(j ? j.f : '23:00');
+    if (ate <= de) ate = 1440;
+    if (dia === a.data) de = Math.max(de, Math.ceil((a.min - 5) / QUARTO) * QUARTO);
+    const l = [];
+    for (let m = de; m < ate; m += QUARTO) l.push(somarMin('00:00', m));
+    if (h && !l.includes(h)) { l.push(h); l.sort(); }
+    return `<label class="eo-tl">ou às <select class="eo-t${h ? ' on' : ''}" onchange="objHoraLivre(${o.id}, this)"><option value="">—</option>`
+      + l.map((t) => `<option value="${t}"${t === h ? ' selected' : ''}>${h0(t)}</option>`).join('') + '</select></label>';
+  };
   let opc = ch(null, 'Quando der', !h), nota = '';
   if (e.entityType === 'SHOW') {
     const todas = proxSessoes(e, dia).map(hhmm);
@@ -3102,18 +3198,18 @@ function objHorasHtml(e, o, hoje, comDia) {
       nota = fora ? `Às ${h0(h)} não há sessão${dia === a.data ? ' (ou já passou)' : ''}: escolham outra.`
         : !s.length ? 'Hoje já não há mais sessões.' : 'Só as sessões desse dia.';
     } else {
-      opc += livre();
+      opc += livre(objJanela(e, dia));
       nota = dia === a.data ? 'Sem sessões publicadas hoje.' : 'As sessões desse dia ainda não saíram.';
     }
   } else {
     const j = objJanela(e, dia);
-    opc += livre(j ? j.a : '', j ? j.f : '');
+    opc += livre(j);
     nota = j ? `${j.dela ? 'Aberta' : 'O parque está aberto'} das ${h0(j.a)} às ${h0(j.f)}${dia === a.data ? '' : ` (${objDiaRot(dia, hoje).toLowerCase()})`}.` : '';
   }
   return `<div class="eo-h">${rot}<div class="eo-cs">${opc}</div>${nota ? `<small>${nota}</small>` : ''}</div>`;
 }
-// A hora escrita (atração, ou espetáculo sem sessões conhecidas): dentro do
-// horário em que está aberta, e não no passado.
+// A hora escolhida (atração, ou espetáculo sem sessões conhecidas; de 15 em
+// 15 min): dentro do horário em que está aberta, e não no passado.
 function objHoraLivre(oid, el) {
   const o = PLANO.find((x) => x.id === oid);
   if (!o) return;

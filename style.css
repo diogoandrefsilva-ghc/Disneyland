@@ -315,6 +315,8 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .ed-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .ed-tags span { background: #fff; border: 1px solid #e6def7; border-radius: 999px; padding: 3px 10px; font-size: 12.5px; font-weight: 700; color: var(--noite2); }
 .lv.atr.feita { background: #f0faf4; box-shadow: inset 4px 0 0 #1f9d61, var(--sombra); }
+.sess.feita-h b { color: #136b45; }
+.sess.feita-h small { color: #3f8f66; }
 /* ★ A seguir nas favoritas */
 .atr-dica { margin: -2px 2px 12px; font-size: 13px; color: var(--mu); }
 .atr-prox { padding: 12px 14px; background: linear-gradient(135deg, #fffaf0, #fff); border: 1px solid #f3e3b5; }
@@ -886,8 +888,9 @@ details.passados[open] > summary::after { content: " ▴"; }
 .eo-qd { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 800; color: var(--mu); text-transform: uppercase; letter-spacing: .5px; }
 .eo-cs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .eo-tl { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mu); }
-.eo-t { width: 104px; min-height: 34px; margin: 0; padding: 4px 8px; border-radius: 999px; border: 1.5px solid #ecc3d3; text-align: center; font-weight: 700; }
-.eo-t.on { border-color: var(--rosa); background: #fff0f5; color: #9c2a5a; }
+.eo-t { width: 96px; min-height: 34px; margin: 0; padding: 4px 24px 4px 12px; border-radius: 999px; border: 1.5px solid #ecc3d3;
+  font-weight: 700; font-variant-numeric: tabular-nums; background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; }
+.eo-t.on { border-color: var(--rosa); background-color: #fff0f5; color: #9c2a5a; }
 .eo-h small { display: block; margin-top: 7px; font-size: 12px; color: var(--mu); }
 /* escolher os objetivos de um dia */
 .oe-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -1064,7 +1067,11 @@ details.passados[open] > summary::after { content: " ▴"; }
 .eg-tx b { display: block; font-size: 15px; font-weight: 700; }
 .eg-tx small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--mu); }
 .eg-seta { flex: none; font-size: 24px; line-height: 1; color: #a3acbf; }
-.eg input[type=time] { flex: none; width: 98px; min-height: 38px; padding: 6px 8px; border-radius: 10px; text-align: center; font-weight: 700; }
+.eg select { flex: none; width: 96px; min-height: 38px; padding: 6px 26px 6px 12px; border-radius: 10px; font-weight: 700;
+  font-variant-numeric: tabular-nums; }
+.eg.off .eg-bt { cursor: default; }
+.eg.off .eg-bt:active { opacity: 1; }
+.eg.off .eg-ic { background: #b9c1d1; }
 .ent-aqui { margin: 0 0 6px; padding: 14px; border: 1.5px solid #2f6fed; border-radius: 16px; background: linear-gradient(135deg, #eaf1ff, #f7f9ff); }
 .eq-tit { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #2f5bb7; }
 .eq-tit .ic { width: 16px; height: 16px; stroke-width: 1.5; }
