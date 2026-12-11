@@ -426,28 +426,56 @@ que comer".
 - A app volta a abrir no último separador entre Atrações, Mapa, Próximos e Comer
   (`dl_tab`), quando abre sem `#`.
 
-## Fotos e descrições (desde o build 23)
+## Fotos e descrições (desde o build 23; fotos à mão desde o 24)
 A api.themeparks.wiki não tem fotos nem descrições ("à maneira da app da
 Disney", foi o pedido). Secção "a foto e a descrição de cada uma" em ECRÃ
 ATRAÇÕES de `app.js`.
 - **Descrições**: texto nosso (não copiado da Disney), em `descricoes.js`: `t`
   a terra (Fantasyland…; a cor do desenho), `e` o emoji, `g` as etiquetas
   (❤️ Imperdível, 🧸 Para os mais pequenos…), `m` quanto dura (aprox.), `d` o
-  texto, `b` "💡 bom saber" (o que interessa com uma de 3 anos), `q` o que se
-  procura na Commons. Escrito de memória: os pormenores confirmam-se lá. As
-  "Reserved viewing area: X" usam a do espetáculo X (`infoDe`). Na folha da
-  atração, por baixo do nome (`descHtml`).
-- **Fotos**: fotos livres da **Wikimedia Commons** (não as da Disney, que têm
-  direitos), procuradas pela app no telemóvel (`fotoBuscar`: a API da Commons
-  com `generator=search`, os `q` por ordem até um dar resultados, no fim o nome
-  + "Disneyland Paris"; só JPEG, deitadas primeiro, sem mapas/logótipos/obras,
-  `FOTO_FORA`). Até 6 por atração, guardadas 3 semanas em `dl_fotos`. Ninguém
-  as escolheu à mão: o 🔄 no cabeçalho da folha passa à seguinte e, depois da
-  última, a nenhuma (fica o desenho: o emoji sobre a cor da terra), só nesse
-  telemóvel (`dl_fotos_esc`). O crédito (autor · licença) leva à página da foto.
-  A lista mostra a miniatura (`fotoMini`, 250 px) e pede as que faltam aos
-  poucos (`fotoPedir`, 2 de cada vez); a folha mostra a grande (`fotoHero`,
-  960 px). As imagens ficam na cache `disneyland-fotos` do SW (até 400).
+  texto, `b` "💡 bom saber" (o que interessa com uma de 3 anos), `f` as fotos.
+  Escrito de memória: os pormenores confirmam-se lá. As "Reserved viewing
+  area: X" usam a do espetáculo X (`infoDe`). Na folha da atração, por baixo
+  dos botões (`descHtml`).
+- **Fotos** (desde o build 24): fotos livres da **Wikimedia Commons**,
+  **escolhidas à mão, vistas uma a uma** (o `f` de cada uma em `descricoes.js`:
+  `[caminho na Commons, largura, autor, licença, onde]`; `fotosDe` faz os
+  endereços de 960 px para a folha e de 250 px para a lista, em
+  `upload.wikimedia.org`). A app já não pesquisa: até ao build 23 procurava-as
+  sozinha (`generator=search`) e vinham fotos que nada tinham a ver (uma folha
+  de contactos da Casa Branca no Mickey and the Magician). Há poucas fotos
+  livres da Disneyland Paris (em França não há liberdade de panorama: a Commons
+  apaga muitas), por isso algumas são da mesma atração noutro parque da Disney
+  (`onde`, que o crédito diz: "Foto de …") e muitas não têm foto: fica o
+  desenho (o emoji sobre a cor da terra). O 🔄 passa à seguinte e, depois da
+  última, a nenhuma, só nesse telemóvel (`dl_fotos_esc2`). O crédito (autor ·
+  licença) leva à página da foto. As imagens ficam na cache `disneyland-fotos`
+  do SW (até 400). Para acrescentar fotos: categorias da Commons como
+  "Big Thunder Mountain at Disneyland Paris" (a árvore está em "Disneyland
+  Park (Paris)" e "Disney Adventure World"); a API dá os endereços de
+  miniatura em `thumb.wikimedia.org`, mas o caminho é o mesmo em
+  `upload.wikimedia.org/wikipedia/commons/thumb/…`. Em 11/12/2026 ficaram 28 com
+  foto (vistas e aprovadas; recusadas as que não mostravam a atração: um
+  candeeiro, uma porta, lonas…). Sem boa foto livre: o Frozen Ever After (as
+  da Commons são da fila em Epcot), o Mickey and the Magician, o Ratatouille,
+  o Orbitron e a maioria dos espetáculos e encontros. Numa sessão na nuvem, a
+  Commons limita muito os pedidos (429; ~1 imagem por minuto): escolher pelo
+  título e só descarregar para ver as que ficam.
+
+## A folha da atração (desde o build 24)
+`abrirEntidade` (e `abrirComida`, no mesmo estilo): em cima a foto (ou o
+desenho), a 260 px, com a terra · parque e o nome por cima (`fotoHeroIn`), o
+crédito, o 🔄 e o ✕ (`ent-topo`, que fica à vista ao rolar; já não há
+"Fechar" em baixo). Depois os números (`ent-stats`: a fila agora e a de
+costume, ou a próxima sessão e quanto dura; a pé), os botões redondos
+(`ent-acoes`: Ir a pé · No mapa · Favorita (`#ent-fav`, com `data-id`: é por
+ele que se sabe que a folha de uma atração está aberta) · Marcação), a
+descrição, os pormenores numa lista à maneira do iPhone (`ent-lista`: as
+sessões em pastilhas, as que passaram riscadas e a próxima a cheio; horário,
+altura, filas, procura, Premier Access, nota) e, durante a viagem, o registo
+(`ent-grupo`: "Estamos a fazer agora" e "Já fizemos, às [hora]"; com uma a
+decorrer, o cartão azul `ent-aqui`). Os ícones são SVG (`IC`/`ic(nome)` em
+app.js, ao pé do `btnGmaps`), não emojis.
 
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no
@@ -456,4 +484,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 23, `disneyland-v23`).
+build 24, `disneyland-v24`).
