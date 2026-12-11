@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 24;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 25;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1171,6 +1171,28 @@ function popupGrupo(g, eHoje) {
 // Caminho a pé no Google Maps até um ponto (sai de onde o telemóvel está).
 const gmapsAPe = (p) => `https://www.google.com/maps/dir/?api=1&destination=${(+p[0]).toFixed(6)},${(+p[1]).toFixed(6)}&travelmode=walking`;
 const btnGmaps = (p) => `<a class="btn-gmaps" href="${gmapsAPe(p)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a>`;
+// Os ícones das folhas (traço de 2 px, na cor do texto; `cheio` pinta-os por dentro).
+const IC = {
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  ir: '<path d="M3 11 21 3l-8 18-2-8z"/>',
+  mapa: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+  estrela: '<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>',
+  sino: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  calendario: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+  altura: '<path d="M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4"/>',
+  fila: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20c0-3-1.8-5.2-4.5-5.8"/>',
+  chama: '<path d="M12 21c-4 0-7-2.7-7-6.5 0-3.4 2.4-5.4 3.6-7.6.4 1.6 1.4 2.7 2.4 3.1C11 6.7 12.6 4.6 15 3c-.4 3 1 5 2.4 6.8 1 1.3 1.6 2.8 1.6 4.7 0 3.8-3 6.5-7 6.5z"/>',
+  bilhete: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2z"/><path d="M14 6v2m0 3v2m0 3v2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  foto: '<path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><path d="M19 3v4.5h-4.5M5 21v-4.5h4.5"/>',
+  pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+  alvo: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+  garfo: '<path d="M7 3v8M4 3v5a3 3 0 0 0 6 0V3M7 11v10M17 21V3c-2.5 1.5-3.5 4-3.5 7.5V13H17"/>',
+};
+const ic = (n, c = '') => `<svg class="ic${c ? ' ' + c : ''}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
 
 function mapaEnquadrar() {
   if (!MAPA) return;
@@ -1761,10 +1783,9 @@ function refVivo(cod) {
   return { p: PARQUES[cod].ent, gps: false, longe: !!g, txt: `a entrada do ${PARQUES[cod].nome}` };
 }
 const posEnt = (id) => (SITIOS[id] ? [SITIOS[id][0], SITIOS[id][1]] : LOCS.m[id] || null);
-function aPeTxt(m) {          // m: metros em linha reta
-  const c = m * 1.3;
-  return `🚶 ${minutosAPe(m)} min · ${c < 1000 ? Math.max(10, Math.round(c / 10) * 10) + ' m' : (c / 1000).toFixed(1).replace('.', ',') + ' km'}`;
-}
+// m: metros em linha reta; a pé conta-se 1,3 × isso.
+const mTxt = (m) => { const c = m * 1.3; return c < 1000 ? Math.max(10, Math.round(c / 10) * 10) + ' m' : (c / 1000).toFixed(1).replace('.', ',') + ' km'; };
+function aPeTxt(m) { return `🚶 ${minutosAPe(m)} min · ${mTxt(m)}`; }
 function vivoOrdem(o) { VIVO_ORD = o; lsSet('dl_vivo_ord', o); renderVivo(); }
 
 function renderVivo() {
@@ -1853,49 +1874,92 @@ function renderVivo() {
   else if (VGEO.perm === 'granted' && Date.now() - VGEO.at > 45000) vivoLocalizar();
 }
 
+// ── a folha da atração ──
+// Em cima a foto (ou o desenho), com a terra e o nome por cima, o ✕ (fica à
+// vista ao rolar) e o 🔄 da foto. Depois os números que interessam (a fila
+// agora e a de costume, ou a próxima sessão e quanto dura; a pé), os botões
+// (ir a pé, no mapa, favorita, marcação), a descrição, os pormenores numa
+// lista (sessões, horário, altura, filas…) e, durante a viagem, o registo:
+// "Estamos a fazer agora" e "Já fizemos, às HH:MM".
 function abrirEntidade(id) {
   const e = ENT.get(id);
   if (!e) return;
-  const hoje = agoraEm(TZ).data, amanha = diaSeguinte(hoje);
+  const a = agoraEm(TZ), hoje = a.data, amanha = diaSeguinte(hoje);
+  const show = e.entityType === 'SHOW';
   const s = proxSessoes(e, hoje), sAm = DIAS.includes(amanha) ? proxSessoes(e, amanha) : [];
   const w = e.queue?.STANDBY?.waitTime;
   const feitas = PLANO.filter((i) => i.entidade_id === id && feitaMao(i));
   const marcs = marcacoesProx().filter((i) => i.entidade_id === id);
   const objs = PLANO.filter((i) => eObjetivo(i) && i.entidade_id === id && i.dia >= hoje).sort((x, y) => (x.dia + (x.hora || '')).localeCompare(y.dia + (y.hora || '')));
-  const objMais = objDias().some((d) => !objs.some((o) => o.dia === d));
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), r = atrRef(), ref = r.gps ? r : refVivo(e.parque);
-  const tip = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? esperaTipica(id, agoraEm(TZ).min) : null;
+  const tip = !show && e.status === 'OPERATING' ? esperaTipica(id, a.min) : null;
   const pa = e.queue?.PAID_RETURN_TIME;
-  const fv = FAVS.has(id);
-  const aq = aquiAtual(), pr = e.entityType === 'ATTRACTION' ? procuraRank()[id] : null;
+  const fv = FAVS.has(id), inf = infoDe(e);
+  const aq = aquiAtual(), pr = !show ? procuraRank()[id] : null;
   const viagem = DIAS.includes(hoje);
-  abrirFolha(`${fotoHero(e)}<div class="ent-cab"><h3>${esc(e.name)} ${elaDe(id)}</h3>
-    <button type="button" id="ent-fav" data-id="${id}" class="ent-fav${fv ? ' on' : ''}" onclick="favAlternar('${id}')">${fv ? '★ Favorita' : '☆ Favorita'}</button></div>
-    <p class="mu">${esc(PARQUES[e.parque].nome)} · ${e.entityType === 'SHOW' ? 'espetáculo / personagens' : 'atração'}</p>
+  const d = q ? metros(ref.p, q) : null;
+  // a próxima sessão (uma que começou há ≤5 min ainda conta)
+  const prox = s.find((h) => hm2min(h) >= a.min - 5) || null;
+  // os números
+  const st = [];
+  if (show) {
+    if (prox) { const f = hm2min(prox) - a.min; st.push([h0(prox), f <= 0 ? 'a começar' : 'próxima · ' + faltaTxt(f), 'ses']); }
+    else if (s.length) st.push(['—', 'sem mais sessões hoje', 'c-fech']);
+    if (inf.m) st.push([`~${inf.m}<small>min</small>`, 'de espetáculo']);
+  } else {
+    if (e.status === 'OPERATING') st.push(w != null ? [`${w}<small>min</small>`, 'de fila agora', 'c-' + corEspera(w)] : ['Aberta', 'a funcionar', 'c-curta']);
+    else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—', 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
+    if (tip != null) st.push([`~${tip}<small>min</small>`, 'é o costume a esta hora']);
+  }
+  if (d != null) st.push([`${minutosAPe(d)}<small>min</small>`, 'a pé · ' + mTxt(d)]);
+  const stats = st.length ? `<div class="ent-stats">${st.map(([v, l, c]) => `<div class="st${c ? ' ' + c : ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>`
+    + (d != null ? `<p class="ent-ref">A pé desde ${esc(ref.txt)}</p>` : '') : '';
+  // os botões
+  const acoes = [
+    q ? `<a class="ea pri" href="${gmapsAPe(q)}" target="_blank" rel="noopener">${ic('ir')}<span>Ir a pé</span></a>` : '',
+    q ? `<button type="button" class="ea" onclick="atrVerNoMapa('${id}')">${ic('mapa')}<span>No mapa</span></button>` : '',
+    `<button type="button" id="ent-fav" data-id="${id}" class="ea fav${fv ? ' on' : ''}" aria-pressed="${fv}" onclick="favAlternar('${id}')">${ic('estrela')}<span>Favorita</span></button>`,
+    viagem ? `<button type="button" class="ea" onclick="abrirMarcacao(null, '${id}')">${ic('sino')}<span>Marcação</span></button>` : '',
+    objDias().length ? `<button type="button" class="ea obj${objs.some((o) => o.dia === hoje) ? ' on' : ''}" onclick="abrirObjetivo(null, '${id}', null, 1)">${ic('alvo')}<span>Objetivo</span></button>` : '',
+  ].join('');
+  // os pormenores
+  const chips = (l, dia) => l.map((h) => `<i${dia !== hoje ? '' : h === prox ? ' class="prox"' : hm2min(h) < a.min - 5 ? ' class="ja"' : ''}>${h0(h)}</i>`).join('');
+  const row = (n, html, c = '', on = '') => `<div class="el${c ? ' ' + c : ''}"${on ? ` onclick="${on}"` : ''}><span class="el-ic">${ic(n)}</span><div class="el-tx">${html}</div></div>`;
+  const lin = [
+    s.length ? row('relogio', `<b>Sessões hoje</b><span class="ses">${chips(s, hoje)}</span>`) : '',
+    sAm.length ? row('calendario', `<b>Amanhã</b><span class="ses">${chips(sAm, amanha)}</span>`) : '',
+    hh && hh.a && hh.f ? row('relogio', `Hoje aberta das <b>${h0(hh.a)}</b> às <b>${h0(hh.f)}</b>`) : '',
+    !show ? row('altura', alturaHtml(e), 'ent-alt') : '',
+    !show && esperaResumo(id) ? row('fila', `${esperaResumo(id)} <small>(${espDiasTxt()})</small>`) : '',
+    pr ? row('chama', `A <b>${pr.n}.ª com mais fila</b> dos dois parques: ~${pr.w} min em média das 10h às 18h <small>(${espDiasTxt()})</small>`) : '',
+    pa && pa.price && pa.price.formatted ? row('bilhete', `Premier Access: <b>${esc(pa.price.formatted)}</b>`) : '',
+    CRIANCA[id] ? row('info', esc(CRIANCA[id])) : '',
+  ].join('');
+  // o registo (só durante a viagem)
+  const reg = [
+    feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitoTxt(i, '')).join(', ')}`, 'ok') : '',
+    ...objs.map((o) => row('alvo', `<b>Objetivo: ${objDiaTxt(o.dia, hoje)}${o.hora ? ' às ' + h0(hhmm(o.hora)) : ''}</b> <small>· ${objFeitoIt(o) ? '✓ feito' : o.hora ? 'com hora' : 'quando der'}</small>`, 'obj', `abrirObjetivo(${o.id}, '${id}', null, 1)`)),
+    ...marcs.map((i) => row('sino', `<b>Marcação: ${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> <small>· ${lembrarTxt(i.lembrar_min).slice(3)}</small>`, 'marc', `abrirMarcacao(${i.id})`)),
+  ].join('');
+  const fazer = !viagem ? '' : aq && aq.id === id
+    ? `<div class="ent-aqui"><div class="eq-tit">${ic('play', 'cheio')}A fazer agora</div>
+      <p>Desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})</p><p class="eq-fim">${aquiFimHtml(aq)}</p>
+      <div class="eq-bts"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
+      <button type="button" class="btn-sec" onclick="aquiCancelar()">Afinal não</button></div></div>`
+    : `<div class="ent-grupo">
+      <button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
+        <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
+      <div class="eg"><button type="button" class="eg-bt" onclick="fizemosAs('${id}')"><span class="eg-ic verde">${ic('check')}</span>
+        <span class="eg-tx"><b>Já fizemos, às</b><small>Escolham a hora ao lado</small></span></button>
+        <input id="ent-fiz-h" type="time" value="${a.hm}" aria-label="A que horas"></div></div>`;
+  abrirFolha(`<div class="ent-topo"><button type="button" class="ent-x" aria-label="Fechar" onclick="fecharFolha()">${ic('x')}</button></div>
+    ${fotoHero(e)}
+    ${stats}
+    ${acoes ? `<div class="ent-acoes">${acoes}</div>` : ''}
     ${descHtml(e)}
-    ${e.entityType === 'ATTRACTION' ? `<p>Agora: <b>${e.status === 'OPERATING' ? (w != null ? w + ' min de espera' : 'a funcionar') : esc({ DOWN: 'parada', CLOSED: 'fechada', REFURBISHMENT: 'em obras' }[e.status] || e.status)}</b>${tip != null ? ` <span class="mu">· costuma ~${tip} min a esta hora</span>` : ''}</p>` : ''}
-    ${pa && pa.price && pa.price.formatted ? `<p class="mu">Premier Access: ${esc(pa.price.formatted)}</p>` : ''}
-    ${e.entityType === 'ATTRACTION' ? `<p class="ent-alt">${alturaHtml(e)}</p>` : ''}
-    ${pr ? `<p class="mu">🔥 A ${pr.n}.ª com mais fila dos dois parques: ~${pr.w} min em média das 10h às 18h <small>(${espDiasTxt()})</small>${pr.n <= TOP_N ? ' — das que a malta mais procura' : ''}</p>` : ''}
-    ${s.length ? `<p>Sessões hoje: <b>${s.map(h0).join(' · ')}</b></p>` : ''}
-    ${sAm.length ? `<p class="mu">Amanhã: ${sAm.map(h0).join(' · ')}</p>` : ''}
-    ${hh && hh.a && hh.f ? `<p>Hoje: aberta <b>${h0(hh.a)}–${h0(hh.f)}</b></p>` : ''}
-    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p><div class="ent-ir">${btnGmaps(q)}<button type="button" class="btn-sec" onclick="atrVerNoMapa('${id}')">🗺️ No mapa</button></div>` : ''}
-    ${e.entityType === 'ATTRACTION' && esperaResumo(id) ? `<p class="mu">⏱ ${esperaResumo(id)} <small>(${espDiasTxt()})</small></p>` : ''}
-    ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
-    ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
-    ${objs.map((o) => `<p class="ent-obj" onclick="abrirObjetivo(${o.id}, '${id}', null, 1)">🎯 Objetivo: <b>${objDiaTxt(o.dia, hoje)}${o.hora ? ' às ' + h0(hhmm(o.hora)) : ''}</b>${objFeitoIt(o) ? ' · ✓ feito' : o.hora ? '' : ' · quando der'} ✏️</p>`).join('')}
-    ${marcs.map((i) => `<p class="ent-marc" onclick="abrirMarcacao(${i.id})">🔔 Marcação: <b>${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> · ${lembrarTxt(i.lembrar_min).slice(3)} ✏️</p>`).join('')}
-    ${!viagem ? '' : aq && aq.id === id
-    ? `<p class="ent-aq">▶ A fazer agora · desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})<br><small>${aquiFimHtml(aq)}</small></p>
-      <div class="ent-fiz"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
-      <button type="button" class="btn-sec" onclick="aquiCancelar()">✕ Afinal não</button></div>`
-    : `<div class="ent-fiz"><button type="button" class="btn-sec btn-aqui" onclick="aquiComecar('${id}')">▶ Estamos a fazer agora</button></div>
-      <div class="ent-fiz"><button type="button" class="btn-sec btn-fizemos" onclick="fizemosAs('${id}')">✓ Já fizemos, às</button>
-      <input id="ent-fiz-h" type="time" value="${agoraEm(TZ).hm}" aria-label="A que horas"></div>`}
-    ${objMais ? `<div class="ent-fiz"><button type="button" class="btn-sec btn-obj" onclick="abrirObjetivo(null, '${id}', null, 1)">🎯 ${objs.length ? 'Objetivo noutro dia' : 'Objetivo do dia'}</button></div>` : ''}
-    ${viagem ? `<div class="ent-fiz"><button type="button" class="btn-sec btn-marc" onclick="abrirMarcacao(null, '${id}')">🔔 Temos marcação a uma hora</button></div>` : ''}
-    <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button></div>`);
+    ${lin ? `<div class="ent-lista">${lin}</div>` : ''}
+    ${reg ? `<div class="ent-lista">${reg}</div>` : ''}
+    ${fazer}`);
 }
 // Fizemos agora (ou a uma hora de hoje, `desde`, em ms): marca o item de hoje
 // (o mais perto dessa hora) ou, se não estava no plano, junta-o já feito a
@@ -2001,9 +2065,9 @@ function alturaDe(e) {
 function elaPode(e) { const a = alturaDe(e); return !a || !ALTURA_ELA || ALTURA_ELA >= a.cm; }
 function alturaHtml(e) {
   const a = alturaDe(e);
-  if (!a) return '📏 Sem altura mínima <small class="mu">(confirmem à entrada)</small>';
+  if (!a) return 'Sem altura mínima <small class="mu">(confirmem à entrada)</small>';
   const ela = !ALTURA_ELA ? '' : ALTURA_ELA >= a.cm ? ' · <b class="ok-txt">✓ ela pode</b>' : ' · <b class="nao-txt">✗ ela ainda não pode</b>';
-  return `📏 Altura mínima: <b>${cmTxt(a.cm)}</b>${a.nota ? ` <small class="mu">(${esc(a.nota)})</small>` : ''}${ela} `
+  return `Altura mínima: <b>${cmTxt(a.cm)}</b>${a.nota ? ` <small class="mu">(${esc(a.nota)})</small>` : ''}${ela} `
     + `<button type="button" class="lnk" onclick="alturaPerguntar('${e.id}')">${ALTURA_ELA ? `ela mede ${cmTxt(ALTURA_ELA)} ✏️` : 'Quanto mede ela?'}</button>`;
 }
 function alturaPerguntar(id) {
@@ -2021,22 +2085,19 @@ function alturaPerguntar(id) {
 // ── a foto e a descrição de cada uma ──
 // A api.themeparks.wiki não tem fotos nem descrições. As descrições são nossas,
 // à maneira da Disney (DESC, em descricoes.js: a terra, as etiquetas, quanto
-// dura, "bom saber"). As fotos são fotos livres da Wikimedia Commons, que a
-// app procura no telemóvel (os `q` de cada uma, por ordem, até um dar
-// resultados; no fim, o nome + "Disneyland Paris"): só JPEG, deitadas
-// primeiro, sem mapas, logótipos nem obras (FOTO_FORA). Guardam-se 3 semanas
-// em dl_fotos (até FOTO_MAX por atração); "🔄" passa à seguinte e, depois da
-// última, a nenhuma (fica o desenho: o emoji sobre a cor da terra), só neste
-// telemóvel (dl_fotos_esc). O crédito (autor · licença) leva à página da foto.
-// A lista pede as que faltam aos poucos (fotoPedir, 2 de cada vez); a folha,
-// logo. O service worker guarda as imagens (disneyland-fotos) para o parque.
-const FOTO_API = 'https://commons.wikimedia.org/w/api.php';
-const FOTO_DIAS = 21, FOTO_MAX = 6;
-const FOTO_FORA = /\b(map|plan|logo|sign|signs|ticket|billet|fastpass|construction|chantier|travaux|crane|grue|menu|parking|toilet|aerial|vue a[ée]rienne)\b/i;
-let FOTOS = lsGet('dl_fotos', {});              // id → { at, l: [{ u, a, lic, p }] }
-let FOTO_ESC = lsGet('dl_fotos_esc', {});       // id → a escolhida (índice; = l.length: sem foto)
-const _fotoPed = new Map(), _fotoErr = {}, _fotoFila = [];
-let _fotoAtivos = 0;
+// dura, "bom saber"). As fotos são fotos livres da Wikimedia Commons ESCOLHIDAS
+// À MÃO, vistas uma a uma (o `f` de cada uma em descricoes.js). Há poucas da
+// Disneyland Paris (em França não há liberdade de panorama e a Commons apaga
+// muitas), por isso algumas são da mesma atração noutro parque da Disney (o
+// crédito diz onde) e muitas não têm foto: fica o desenho (o emoji sobre a cor
+// da terra). Até ao build 23 a app procurava-as sozinha e vinham fotos que nada
+// tinham a ver (uma folha de contactos da Casa Branca no Mickey and the
+// Magician). "🔄" passa à seguinte e, depois da última, a nenhuma, só neste
+// telemóvel (dl_fotos_esc2). O crédito (autor · licença) leva à página da foto.
+// O service worker guarda as imagens (disneyland-fotos) para o parque.
+const FOTO_UP = 'https://upload.wikimedia.org/wikipedia/commons/';
+let FOTO_ESC = lsGet('dl_fotos_esc2', {});      // id → a escolhida (índice; = l.length: sem foto)
+['dl_fotos', 'dl_fotos_esc'].forEach((k) => { try { localStorage.removeItem(k); } catch (e) { } });   // as da pesquisa (build 23)
 const descs = () => (typeof DESC === 'object' ? DESC : {});
 const limparNome = (n) => String(n || '').replace(/[®™©*"“”]/g, '').replace(/,?\s*presented by .*$/i, '')
   .replace(/\(.*?\)/g, '').replace(/\s+/g, ' ').trim();
@@ -2056,103 +2117,56 @@ function infoDe(e) {
 const terraDe = (e) => (typeof TERRAS === 'object' && TERRAS[infoDe(e).t]) || null;
 function fotoFundo(e) {
   const t = terraDe(e), c = t ? [t[1], t[2]] : e.parque === 'daw' ? ['#3b2d6e', '#4f7fd0'] : ['#1d2b5c', '#3b2d6e'];
-  return `background:linear-gradient(135deg,${c[0]},${c[1]})`;
+  return `background:radial-gradient(120% 90% at 80% 0%,rgba(255,255,255,.22),rgba(255,255,255,0) 60%),linear-gradient(150deg,${c[0]},${c[1]})`;
 }
 const fotoEmoji = (e) => infoDe(e).e || (e.entityType === 'SHOW' ? '🎭' : '🎢');
-const fotoFresca = (id) => !!FOTOS[id] && Date.now() - FOTOS[id].at < FOTO_DIAS * 864e5;
-function fotoDe(id) {
-  const l = FOTOS[id]?.l || [], k = FOTO_ESC[id] || 0;
+// As fotos de uma: [caminho na Commons, largura, autor, licença, onde (se não é em Paris)].
+// u: a grande (960 px, a da folha); m: a pequena (250 px, a da lista).
+function fotosDe(e) {
+  return (infoDe(e).f || []).map(([c, w, a, lic, onde]) => {
+    const n = c.slice(c.lastIndexOf('/') + 1), th = (px) => (w > px ? `${FOTO_UP}thumb/${c}/${px}px-${n}` : FOTO_UP + c);
+    return { u: th(960), m: th(250), a, lic, onde, p: 'https://commons.wikimedia.org/wiki/File:' + n };
+  });
+}
+function fotoDe(e) {
+  const l = fotosDe(e), k = FOTO_ESC[e.id] || 0;
   return k < l.length ? l[k] : null;
-}
-// A pequena (a da lista): a miniatura de 250 px da mesma foto.
-const fotoPeq = (u) => String(u).replace(/\/\d+px-([^/]+)$/, '/250px-$1');
-const semHtml = (s) => (s ? (new DOMParser().parseFromString(String(s), 'text/html').body.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60) : '');
-async function fotoProcurar(q) {
-  const u = FOTO_API + '?' + new URLSearchParams({ action: 'query', format: 'json', origin: '*', generator: 'search',
-    gsrsearch: q + ' filetype:bitmap', gsrnamespace: '6', gsrlimit: '15', prop: 'imageinfo',
-    iiprop: 'url|size|mime|extmetadata', iiextmetadatafilter: 'Artist|LicenseShortName', iiurlwidth: '960' });
-  const r = await fetchCom(u, 10000);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const d = await r.json();
-  const ps = Object.values(d.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
-  const l = [];
-  for (const p of ps) {
-    const ii = p.imageinfo?.[0];
-    if (!ii || ii.mime !== 'image/jpeg' || !(ii.width >= 600) || FOTO_FORA.test(semAcento(p.title))) continue;
-    const m = ii.extmetadata || {};
-    l.push({ u: ii.thumburl || ii.url, a: semHtml(m.Artist?.value), lic: semHtml(m.LicenseShortName?.value),
-      p: ii.descriptionurl, deitada: ii.width >= ii.height * 1.1 });
-  }
-  // As deitadas primeiro (ficam melhor no cabeçalho), pela ordem da pesquisa.
-  return [...l.filter((f) => f.deitada), ...l.filter((f) => !f.deitada)].slice(0, FOTO_MAX).map(({ deitada, ...f }) => f);
-}
-function fotoBuscar(id) {
-  if (fotoFresca(id)) return Promise.resolve(FOTOS[id]);
-  if (_fotoPed.has(id)) return _fotoPed.get(id);
-  const e = ENT.get(id);
-  if (!e || !navigator.onLine || Date.now() - (_fotoErr[id] || 0) < 5 * 60000) return Promise.resolve(FOTOS[id] || null);
-  const qs = [...new Set([...(infoDe(e).q || []), limparNome(e.name) + ' Disneyland Paris'])];
-  const p = (async () => {
-    let l = [];
-    for (const q of qs) { l = await fotoProcurar(q); if (l.length) break; }
-    FOTOS[id] = { at: Date.now(), l };
-    lsSet('dl_fotos', FOTOS);
-    return FOTOS[id];
-  })().catch(() => { _fotoErr[id] = Date.now(); return FOTOS[id] || null; })
-    .finally(() => _fotoPed.delete(id));
-  _fotoPed.set(id, p);
-  return p;
-}
-// Para a lista: aos poucos, 2 de cada vez.
-function fotoPedir(id) {
-  if (fotoFresca(id) || _fotoPed.has(id) || _fotoFila.includes(id) || Date.now() - (_fotoErr[id] || 0) < 5 * 60000) return;
-  _fotoFila.push(id);
-  fotoBomba();
-}
-function fotoBomba() {
-  while (_fotoAtivos < 2 && _fotoFila.length) {
-    const id = _fotoFila.shift();
-    _fotoAtivos++;
-    fotoBuscar(id).then(() => fotoMostrar(id)).finally(() => { _fotoAtivos--; setTimeout(fotoBomba, 200); });
-  }
 }
 const fotoImg = (u, alt) => `<img src="${esc(u)}" alt="${esc(alt || '')}" decoding="async" crossorigin="anonymous" onerror="this.remove()">`;
 // A miniatura da linha: o desenho e, por cima, a foto (se a houver).
 function fotoMini(e) {
-  if (!fotoFresca(e.id)) fotoPedir(e.id);
-  const f = fotoDe(e.id);
+  const f = fotoDe(e);
   return `<span class="atr-img" data-foto="${e.id}" style="${fotoFundo(e)}" aria-hidden="true"><i>${fotoEmoji(e)}</i>`
-    + (f ? fotoImg(fotoPeq(f.u)).replace('<img ', '<img loading="lazy" ') : '') + '</span>';
+    + (f ? fotoImg(f.m).replace('<img ', '<img loading="lazy" ') : '') + '</span>';
 }
-// O cabeçalho da folha: a foto grande, a terra, o crédito e o 🔄.
+// O cabeçalho da folha: a foto grande (ou o desenho), a terra e o nome por
+// cima, o crédito e o 🔄.
 function fotoHeroIn(e) {
-  const f = fotoDe(e.id), n = FOTOS[e.id]?.l?.length || 0, t = terraDe(e);
+  const f = fotoDe(e), n = fotosDe(e).length, t = terraDe(e), ela = elaDe(e.id);
+  const onde = [t ? t[0] : e.entityType === 'SHOW' ? 'Espetáculo' : '', PARQUES[e.parque]?.nome].filter(Boolean).join(' · ');
   return `<i>${fotoEmoji(e)}</i>` + (f ? fotoImg(f.u, e.name) : '')
-    + `<span class="eh-onde">📍 ${esc(t ? t[0] : PARQUES[e.parque]?.nome || '')}</span>`
-    + (f ? `<a class="eh-cred" href="${esc(f.p)}" target="_blank" rel="noopener">📷 ${esc([f.a, f.lic].filter(Boolean).join(' · ') || 'Wikimedia Commons')}</a>` : '')
-    + (n ? `<button type="button" class="eh-outra" aria-label="Outra foto" onclick="fotoOutra('${e.id}')">🔄</button>` : '');
+    + `<div class="eh-tx"><small>${esc(onde)}</small><h3>${esc(e.name)}${ela ? ' ' + ela : ''}</h3></div>`
+    + (f ? `<a class="eh-cred" href="${esc(f.p)}" target="_blank" rel="noopener">📷 ${esc([f.onde ? 'Foto de ' + f.onde : '', f.a, f.lic].filter(Boolean).join(' · '))}</a>` : '')
+    + (n ? `<button type="button" class="eh-outra" aria-label="Outra foto" onclick="fotoOutra('${e.id}')">${ic('foto')}</button>` : '');
 }
-function fotoHero(e) {
-  if (!fotoFresca(e.id)) fotoBuscar(e.id).then(() => fotoMostrar(e.id));
-  return `<div class="ent-hero" data-fotog="${e.id}" style="${fotoFundo(e)}">${fotoHeroIn(e)}</div>`;
-}
-// Chegou (ou mudou) a foto: troca-a onde está à vista, sem redesenhar o ecrã.
+const fotoHero = (e) => `<div class="ent-hero" data-fotog="${e.id}" style="${fotoFundo(e)}">${fotoHeroIn(e)}</div>`;
+// Mudou a foto: troca-a onde está à vista, sem redesenhar o ecrã.
 function fotoMostrar(id) {
   const e = ENT.get(id);
   if (!e) return;
-  const f = fotoDe(id);
+  const f = fotoDe(e);
   document.querySelectorAll(`.atr-img[data-foto="${id}"]`).forEach((el) => {
     el.querySelector('img')?.remove();
-    if (f) el.insertAdjacentHTML('beforeend', fotoImg(fotoPeq(f.u)));
+    if (f) el.insertAdjacentHTML('beforeend', fotoImg(f.m));
   });
   const g = document.querySelector(`[data-fotog="${id}"]`);
   if (g) g.innerHTML = fotoHeroIn(e);
 }
 function fotoOutra(id) {
-  const n = FOTOS[id]?.l?.length || 0;
+  const n = fotosDe(ENT.get(id)).length;
   if (!n) return;
   FOTO_ESC[id] = ((FOTO_ESC[id] || 0) + 1) % (n + 1);
-  lsSet('dl_fotos_esc', FOTO_ESC);
+  lsSet('dl_fotos_esc2', FOTO_ESC);
   fotoMostrar(id);
   toast(FOTO_ESC[id] < n ? `Foto ${FOTO_ESC[id] + 1} de ${n}` : 'Sem foto · 🔄 volta à primeira');
 }
@@ -2305,7 +2319,7 @@ async function favAlternar(id) {
   FAV_PEND[id] = sim;
   lsSet('dl_favs', [...FAVS]); lsSet('dl_favs_pend', FAV_PEND);
   const b = $('ent-fav');
-  if (b && b.dataset.id === id) { b.classList.toggle('on', sim); b.innerHTML = sim ? '★ Favorita' : '☆ Favorita'; }
+  if (b && b.dataset.id === id) { b.classList.toggle('on', sim); b.setAttribute('aria-pressed', sim); }
   if (TAB === 'atr') atrLista();
   else if (TAB === 'mapa') atrMapaDesenhar();
   else if (TAB === 'prox') proxLista();
@@ -3618,27 +3632,44 @@ function comerSorteHtml(D) {
 }
 
 // ── a folha de um restaurante ──
+// Como a da atração (build 24): o cabeçalho com o emoji e o nome, os números
+// (aberto até / abre às; a pé), os botões, o que há e os horários numa lista.
 function abrirComida(id) {
   const r = comidas().find((y) => y.id === id);
   if (!r) return;
   const a = agoraEm(TZ), inf = comInfo(r.n), est = comEstado(id, a.data, a.min);
   const pers = (h) => (h ? (h.p?.length ? h.p : h.a && h.f ? [[h.a, h.f]] : []) : []);
   const am = diaSeguinte(a.data), per = pers(HORAS.m[id]?.[a.data]), perA = DIAS.includes(am) ? pers(HORAS.m[id]?.[am]) : [];
-  const q = posEnt(id), ref = atrRef();
+  const q = posEnt(id), ref = atrRef(), d = q ? metros(ref.p, q) : null;
   const marc = PLANO.filter((i) => i.entidade_id === id && i.tipo === 'refeicao' && !i.nao_feito && i.hora && i.dia >= a.data);
-  const txt = (l) => l.map(([x, y]) => `${h0(x)}–${h0(y)}`).join(' · ');
-  abrirFolha(`<h3>${inf.ic} ${esc(r.n)}${inf.ela ? ' ' + inf.ela : ''}</h3>
-    <p class="mu">${esc(r.c === 'vil' ? 'Fora dos parques' : PARQUES[r.c].nome)}${inf.s ? ' · ' + SERV[inf.s] : ''}</p>
-    ${inf.d ? `<p>${esc(inf.d)}</p>` : ''}
-    ${inf.k.length ? `<p class="com-ks">${inf.k.map((k) => `<span>${COZ[k][0]} ${COZ[k][1]}</span>`).join('')}</p>` : ''}
-    <p>Agora: <b>${comEstTxt(est)}</b></p>
-    ${per.length ? `<p class="mu">Hoje: ${txt(per)}</p>` : ''}
-    ${perA.length ? `<p class="mu">Amanhã: ${txt(perA)}</p>` : ''}
-    ${inf.sent ? '<p class="mu">🪑 Costuma precisar de reserva (na app oficial).</p>' : ''}
-    ${marc.map((i) => `<p class="ok-txt">✅ Mesa marcada: ${i.dia === a.data ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}${i.nota ? ` <small class="mu">(${esc(i.nota.replace(/^✅\s*/, ''))})</small>` : ''}</p>`).join('')}
-    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p><div class="ent-ir">${btnGmaps(q)}<button type="button" class="btn-sec" onclick="comerVerNoMapa('${id}')">🗺️ No mapa</button></div>` : ''}
-    ${inf.d ? '<p class="mu com-nota">É aproximado: a ementa confirma-se à porta.</p>' : ''}
-    <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button></div>`);
+  const txt = (l) => l.map(([x, y]) => `<b>${h0(x)}–${h0(y)}</b>`).join(' · ');
+  const onde = [r.c === 'vil' ? 'Fora dos parques' : PARQUES[r.c].nome, inf.s ? SERV[inf.s].replace(/^\S+\s/, '') : ''].filter(Boolean).join(' · ');
+  const st = [];
+  if (est.ab === true) st.push(est.ate ? [h0(est.ate), est.fechaJa ? 'fecha às' : 'aberto até às', est.fechaJa ? 'c-media' : 'c-curta'] : ['Aberto', 'agora', 'c-curta']);
+  else if (est.ab === null) st.push(['—', 'sem horário · vejam à porta', 'c-fech']);
+  else if (est.abre) st.push([h0(est.abre), 'abre às', 'ses']);
+  else st.push(['Fechado', est.obras ? 'em obras' : est.fechou ? 'já fechou hoje' : est.hojeNao ? 'hoje' : 'agora', 'c-fech']);
+  if (d != null) st.push([`${minutosAPe(d)}<small>min</small>`, 'a pé · ' + mTxt(d)]);
+  const row = (n, html, c = '') => `<div class="el${c ? ' ' + c : ''}"><span class="el-ic">${ic(n)}</span><div class="el-tx">${html}</div></div>`;
+  const lin = [
+    per.length ? row('relogio', `Hoje: ${txt(per)}`) : '',
+    perA.length ? row('calendario', `Amanhã: ${txt(perA)}`) : '',
+    inf.sent ? row('info', 'Costuma precisar de reserva (na app oficial).') : '',
+  ].join('');
+  const mesas = marc.map((i) => row('check', `<b>Mesa marcada: ${i.dia === a.data ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b>`
+    + (i.nota ? ` <small>(${esc(i.nota.replace(/^✅\s*/, ''))})</small>` : ''), 'ok')).join('');
+  const tags = inf.k.map((k) => `<span>${COZ[k][0]} ${COZ[k][1]}</span>`).join('');
+  abrirFolha(`<div class="ent-topo"><button type="button" class="ent-x" aria-label="Fechar" onclick="fecharFolha()">${ic('x')}</button></div>
+    <div class="ent-hero baixo com" style="background:radial-gradient(120% 90% at 80% 0%,rgba(255,255,255,.22),rgba(255,255,255,0) 60%),linear-gradient(150deg,#8f3b2b,#e3a04a)">
+      <i>${inf.ic}</i><div class="eh-tx"><small>${esc(onde)}</small><h3>${esc(r.n)}${inf.ela ? ' ' + inf.ela : ''}</h3></div></div>
+    <div class="ent-stats">${st.map(([v, l, c]) => `<div class="st${c ? ' ' + c : ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    ${d != null ? `<p class="ent-ref">A pé desde ${esc(ref.txt)}</p>` : ''}
+    ${q ? `<div class="ent-acoes"><a class="ea pri" href="${gmapsAPe(q)}" target="_blank" rel="noopener">${ic('ir')}<span>Ir a pé</span></a>
+      <button type="button" class="ea" onclick="comerVerNoMapa('${id}')">${ic('mapa')}<span>No mapa</span></button></div>` : '<div class="ent-sep"></div>'}
+    ${mesas ? `<div class="ent-lista">${mesas}</div>` : ''}
+    ${inf.d || tags ? `<div class="ent-desc com">${tags ? `<div class="ed-tags">${tags}</div>` : ''}${inf.d ? `<p>${esc(inf.d)}</p>` : ''}</div>` : ''}
+    ${lin ? `<div class="ent-lista">${lin}</div>` : ''}
+    ${inf.d ? '<p class="mu com-nota">É aproximado: a ementa confirma-se à porta.</p>' : ''}`);
 }
 function comerVerNoMapa(id) {
   fecharFolha();
