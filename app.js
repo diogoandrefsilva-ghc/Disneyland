@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 26;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 27;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -448,9 +448,25 @@ function semRede(sim) { $('offline').hidden = !sim; }
 let LIVE = lsGet('dl_live', { at: 0, dlp: [], daw: [] });
 let SCHED = lsGet('dl_sched', { at: 0, dlp: {}, daw: {} });
 let ENT = new Map();
+// Depois da hora de fecho do parque (o /schedule), as atrações ficam fechadas,
+// diga o /live o que disser: em 11/12/2026 o parque fechou às 21:00 e às 23:00
+// o /live ainda dava 31 atrações "a funcionar", com filas que mudavam (um
+// evento à parte, com outro bilhete). depoisFecho: a hora a que o parque fechou.
+function parqueFechou(cod, a) {
+  const h = SCHED[cod]?.[a.data];
+  return h && h.abre && h.fecha && hm2min(h.fecha) > hm2min(h.abre) && a.min >= hm2min(h.fecha) ? h.fecha : null;
+}
 function indexarLive() {
   ENT = new Map();
-  for (const cod of ['dlp', 'daw']) for (const e of LIVE[cod] || []) ENT.set(e.id, Object.assign({}, e, { parque: cod }));
+  const a = agoraEm(TZ);
+  for (const cod of ['dlp', 'daw']) {
+    const fechou = parqueFechou(cod, a);
+    for (const e of LIVE[cod] || []) {
+      const x = Object.assign({}, e, { parque: cod });
+      if (fechou && x.entityType === 'ATTRACTION' && x.status === 'OPERATING') Object.assign(x, { status: 'CLOSED', queue: null, depoisFecho: fechou });
+      ENT.set(e.id, x);
+    }
+  }
 }
 indexarLive();
 async function carregarLive(forcar) {
@@ -1911,6 +1927,7 @@ function renderVivo() {
 function abrirEntidade(id) {
   const e = ENT.get(id);
   if (!e) return;
+  Object.assign(FIZ, { id, modo: null, it: null, h: null });
   const a = agoraEm(TZ), hoje = a.data, amanha = diaSeguinte(hoje);
   const show = e.entityType === 'SHOW';
   const s = proxSessoes(e, hoje), sAm = DIAS.includes(amanha) ? proxSessoes(e, amanha) : [];
@@ -1934,7 +1951,8 @@ function abrirEntidade(id) {
     if (inf.m) st.push([`~${inf.m}<small>min</small>`, 'de espetáculo']);
   } else {
     if (e.status === 'OPERATING') st.push(w != null ? [`${w}<small>min</small>`, 'de fila agora', 'c-' + corEspera(w)] : ['Aberta', 'a funcionar', 'c-curta']);
-    else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—', 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
+    else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—',
+      e.depoisFecho ? `o parque fechou às ${h0(e.depoisFecho)}` : 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
     if (tip != null) st.push([`~${tip}<small>min</small>`, 'é o costume a esta hora']);
   }
   if (d != null) st.push([`${minutosAPe(d)}<small>min</small>`, 'a pé · ' + mTxt(d)]);
@@ -1961,9 +1979,10 @@ function abrirEntidade(id) {
     pa && pa.price && pa.price.formatted ? row('bilhete', `Premier Access: <b>${esc(pa.price.formatted)}</b>`) : '',
     CRIANCA[id] ? row('info', esc(CRIANCA[id])) : '',
   ].join('');
-  // o registo (só durante a viagem)
+  // o registo (só durante a viagem); as de hoje estão em baixo, no #ent-fiz
+  const fOutras = viagem ? feitas.filter((i) => horaFeita(i).d !== hoje) : feitas;
   const reg = [
-    feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitaQuando(i, hoje)).join(', ')}`, 'ok') : '',
+    fOutras.length ? row('check', `<b>Já fizemos</b> · ${fOutras.map((i) => feitaQuando(i, hoje)).join(', ')}`, 'ok') : '',
     ...marcs.map((i) => row('sino', `<b>Marcação: ${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> <small>· ${lembrarTxt(i.lembrar_min).slice(3)}</small>`, 'marc', `abrirMarcacao(${i.id})`)),
   ].join('');
   const fazer = !viagem ? '' : aq && aq.id === id
@@ -1971,10 +1990,7 @@ function abrirEntidade(id) {
       <p>Desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})</p><p class="eq-fim">${aquiFimHtml(aq)}</p>
       <div class="eq-bts"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
       <button type="button" class="btn-sec" onclick="aquiCancelar()">Afinal não</button></div></div>`
-    : `<div class="ent-grupo">
-      <button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
-        <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
-      ${fizHorasHtml(e)}</div>`;
+    : `<div class="ent-grupo" id="ent-fiz">${fizGrupoHtml(e)}</div>`;
   abrirFolha(`<div class="ent-topo"><button type="button" class="ent-x" aria-label="Fechar" onclick="fecharFolha()">${ic('x')}</button></div>
     ${fotoHero(e)}
     ${stats}
@@ -1990,12 +2006,17 @@ function abrirEntidade(id) {
 // essa hora (fica o registo). A hora que fica é a oficial (horaOficial): a da
 // sessão num espetáculo, o quarto de hora numa atração. Acaba o "estamos a
 // fazer agora" dessa atração. op.auto: o "a fazer agora" chegou à hora
-// prevista (aquiVerificar): não fecha a folha nem mostra erros. Devolve se gravou.
+// prevista (aquiVerificar): não fecha a folha nem mostra erros. op.ficar: o
+// "Já fizemos" da folha (fizPor), que fica aberta. Devolve se gravou.
 async function fizemosAgora(id, desde, op = {}) {
   const e = ENT.get(id), a = agoraEm(TZ);
   if (!e || !DIAS.includes(a.data)) return false;
   // (agora: uma sessão que começa daqui a ≤5 min já conta)
   const of = horaOficial(e, a.data, desde ? minDeTs(desde) : a.min, desde ? 0 : PROX_JA);
+  // (sem sessões, nunca depois da hora a que fechou: o ○ dos objetivos às 23:00
+  // de uma atração que fechou às 21:00 fica às 21:00)
+  const j = of.ses ? null : objJanela(e, a.data);
+  if (j && hm2min(j.f) > hm2min(j.a) && hm2min(of.hm) > hm2min(j.f)) of.hm = somarMin('00:00', Math.floor(hm2min(j.f) / QUARTO) * QUARTO);
   const hm = of.hm, quando = isoParis(a.data, hm);
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
   // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora;
@@ -2018,7 +2039,8 @@ async function fizemosAgora(id, desde, op = {}) {
     if (op.auto) {
       toast(`✓ ${e.name} · feita às ${h0(hm)} (assumimos que sim)`);
       if ($('folha').hidden) renderAtual();
-    } else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`); renderAtual(); }
+    } else if (op.ficar) toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`);
+    else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`); renderAtual(); }
     return true;
   } catch (err) { if (!op.auto) toast('Não gravou: ' + err.message, 1); return false; }
 }
@@ -2315,30 +2337,104 @@ function aquiFimHtml(a) {
   const porque = a.ses && a.feitoEm && a.fim - a.feitoEm < 60000 ? ' (a sessão)' : ENT.get(a.id)?.entityType === 'ATTRACTION' ? ' (fila + volta)' : '';
   return `✓ Fica feita às ${h}${porque} · <button type="button" class="lnk" onclick="event.stopPropagation();aquiMais()">+15 min</button>`;
 }
-// "✓ Já fizemos, às HH:MM" (hoje), só com as horas oficiais: num espetáculo
-// (ou atração com sessões), as sessões de hoje que já começaram; sem sessões,
-// de 15 em 15 min, desde que abriu (o horário dela, senão o do parque) até
-// agora. Vem escolhida a mais recente.
-function fizHoras(e) {
+// ── "Já fizemos" na folha (desde o build 27) ──
+// Tocar numa hora marca logo: não há botão à parte (no build 26 escolhia-se a
+// hora numa lista e "nada acontecia"; o botão ao lado gravava a hora que lá
+// estivesse, a de agora). Só as horas oficiais (fizOpcoes): as sessões de hoje
+// que já começaram; sem sessões, de 15 em 15 min dentro do horário dela (até
+// à hora de fecho), primeiro a hora e depois os minutos. Feita hoje, aparece
+// "Fizemos hoje às 16:30" com "Mudar a hora" e "Desfazer", e só "＋ Fizemos
+// outra vez" grava outra (não se grava duas vezes sem querer). A folha fica
+// aberta e atualiza-se (fizRefrescar).
+const FIZ = { id: null, modo: null, it: null, h: null };   // modo: null | 'outra' | 'mudar' (o item `it`); h: a hora escolhida
+function fizOpcoes(e) {
   const a = agoraEm(TZ), s = sessoesDia(e, a.data);
-  if (s.length) return { l: s.filter((t) => hm2min(t) <= a.min), ses: s };
+  if (s.length) return { ses: s, l: s.filter((t) => hm2min(t) <= a.min) };
   const j = objJanela(e, a.data), l = [];
-  for (let m = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO; m <= a.min; m += QUARTO) l.push(somarMin('00:00', m));
-  return { l, ses: null, abre: j ? j.a : null };
+  let f = j ? hm2min(j.f) : 1439;
+  if (j && f <= hm2min(j.a)) f = 1439;
+  for (let m = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO; m <= Math.min(a.min, f); m += QUARTO) l.push(somarMin('00:00', m));
+  return { ses: null, l, abre: j ? j.a : null };
 }
-function fizHorasHtml(e) {
-  const { l, ses, abre } = fizHoras(e);
-  const sub = l.length ? (ses ? 'Só as sessões de hoje que já começaram' : 'De 15 em 15 min, até agora')
-    : ses ? `A 1.ª sessão de hoje é às ${h0(ses[0])}` : abre ? `Ainda não abriu: abre às ${h0(abre)}` : 'Ainda não abriu';
-  return `<div class="eg${l.length ? '' : ' off'}"><button type="button" class="eg-bt" onclick="fizemosAs('${e.id}')"${l.length ? '' : ' disabled'}>`
-    + `<span class="eg-ic verde">${ic('check')}</span><span class="eg-tx"><b>Já fizemos, às</b><small>${sub}</small></span></button>`
-    + (l.length ? `<select id="ent-fiz-h" aria-label="A que horas">${l.map((t, i) => `<option value="${t}"${i === l.length - 1 ? ' selected' : ''}>${h0(t)}</option>`).join('')}</select>` : '')
-    + '</div>';
+const fizChip = (t, on, acao) => `<button type="button" class="fz-c${on ? ' on' : ''}" onclick="${acao}">${t}</button>`;
+// O escolher da hora: as sessões (um toque), ou a hora e depois o quarto.
+function fizEscolherHtml(e, tit, extra) {
+  const { ses, l, abre } = fizOpcoes(e);
+  let cs, sub;
+  if (!l.length) {
+    sub = ses ? `A 1.ª sessão de hoje é às ${h0(ses[0])}.` : `Ainda não abriu hoje${abre ? ` (abre às ${h0(abre)})` : ''}.`;
+    cs = '';
+  } else if (ses || l.length <= 8) {
+    sub = ses ? 'Toquem na sessão: fica logo marcada.' : 'Toquem na hora: fica logo marcada.';
+    cs = `<div class="fz-cs">${l.map((t) => fizChip(h0(t), false, `fizPor('${e.id}','${t}')`)).join('')}</div>`;
+  } else {
+    const horas = [...new Set(l.map((t) => Number(t.slice(0, 2))))];
+    const hs = FIZ.id === e.id && horas.includes(FIZ.h) ? FIZ.h : null;
+    sub = hs == null ? 'Toquem na hora e depois nos minutos: fica logo marcada.' : 'E agora os minutos: fica logo marcada.';
+    cs = `<div class="fz-cs">${horas.map((h) => fizChip(h + 'h', h === hs, `fizHora('${e.id}',${h})`)).join('')}</div>`
+      + (hs == null ? '' : `<div class="fz-cs fz-q">${l.filter((t) => Number(t.slice(0, 2)) === hs)
+        .map((t) => fizChip(h0(t), false, `fizPor('${e.id}','${t}')`)).join('')}</div>`);
+  }
+  return `<div class="eg fz"><span class="eg-ic verde">${ic('check')}</span><div class="eg-tx"><b>${tit}</b><small>${sub}${extra || ''}</small>${cs}</div></div>`;
 }
-function fizemosAs(id) {
-  const v = $('ent-fiz-h')?.value;
-  if (!v) return;
-  fizemosAgora(id, Date.now() - (agoraEm(TZ).min - hm2min(v)) * 60000);
+// O grupo do registo (#ent-fiz): "Estamos a fazer agora" e "Já fizemos"; ou,
+// feita hoje, cada vez que a fizeram e "＋ Fizemos outra vez".
+function fizGrupoHtml(e) {
+  if (!e) return '';
+  const a = agoraEm(TZ), show = e.entityType === 'SHOW', id = e.id;
+  const hj = PLANO.filter((i) => i.entidade_id === id && feitaMao(i) && horaFeita(i).d === a.data)
+    .sort((x, y) => horaFeita(x).hm.localeCompare(horaFeita(y).hm));
+  const cancelar = ` <button type="button" class="lnk" onclick="fizModo('${id}')">Cancelar</button>`;
+  if (!hj.length) {
+    const prox = proxSessoes(e, a.data).find((h) => hm2min(h) >= a.min - 5);
+    return `<button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
+      <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>`
+      + fizEscolherHtml(e, 'Já fizemos — a que horas?');
+  }
+  return hj.map((i) => (FIZ.id === id && FIZ.modo === 'mudar' && FIZ.it === i.id
+    ? fizEscolherHtml(e, `A que horas foi? <small class="fz-era">(estava ${h0(horaFeita(i).hm)})</small>`, cancelar)
+    : `<div class="eg fz ok"><span class="eg-ic verde">${ic('check')}</span><div class="eg-tx"><b>${show ? 'Vimos' : 'Fizemos'} hoje às ${h0(horaFeita(i).hm)}</b>`
+      + `<span class="fz-bts"><button type="button" class="lnk" onclick="fizModo('${id}','mudar',${i.id})">Mudar a hora</button>`
+      + `<button type="button" class="lnk nao" onclick="fizDesfazer(${i.id})">Desfazer</button></span></div></div>`)).join('')
+    + (FIZ.id === id && FIZ.modo === 'outra' ? fizEscolherHtml(e, 'Outra vez — a que horas?', cancelar)
+      : `<button type="button" class="eg fz-outra" onclick="fizModo('${id}','outra')">＋ ${show ? 'Vimos' : 'Fizemos'} outra vez</button>`);
+}
+function fizPintar(id) {
+  const g = $('ent-fiz');
+  if (g && $('ent-fav')?.dataset.id === id) g.innerHTML = fizGrupoHtml(ENT.get(id));
+}
+function fizModo(id, modo, it) { Object.assign(FIZ, { id, modo: modo || null, it: it ?? null, h: null }); fizPintar(id); }
+function fizHora(id, h) { FIZ.id = id; FIZ.h = h; fizPintar(id); }
+// Depois de gravar: a folha fica aberta (o registo e o objetivo atualizados)
+// e a lista por trás também.
+function fizRefrescar(id) { Object.assign(FIZ, { id, modo: null, it: null, h: null }); fizPintar(id); objRefrescar(id); }
+let _fizOcup = false;                                       // dois toques não gravam duas vezes
+async function fizPor(id, hm) {
+  const e = ENT.get(id);
+  if (!e || _fizOcup) return;
+  _fizOcup = true;
+  try {
+    const it = FIZ.id === id && FIZ.modo === 'mudar' ? PLANO.find((x) => x.id === FIZ.it) : null;
+    if (it) {
+      const d = { feito_em: isoParis(agoraEm(TZ).data, hm) };
+      await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+      Object.assign(it, d); lsSet('dl_plano', PLANO);
+      toast(`✓ ${e.name} · passou para as ${h0(hm)}`);
+    } else await fizemosAgora(id, Date.now() - (agoraEm(TZ).min - hm2min(hm)) * 60000, { ficar: true });
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+  finally { _fizOcup = false; }
+  fizRefrescar(id);
+}
+async function fizDesfazer(iid) {
+  const it = PLANO.find((x) => x.id === iid);
+  if (!it || !confirm(`Desfazer? ${ENT.get(it.entidade_id)?.name || it.titulo} fica como não feita às ${h0(horaFeita(it).hm)}.`)) return;
+  const d = { feito: false, feito_em: null };
+  try {
+    await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+    Object.assign(it, d); lsSet('dl_plano', PLANO);
+    toast('Desfeito');
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+  fizRefrescar(it.entidade_id);
 }
 
 // ── as favoritas ──
@@ -2609,12 +2705,12 @@ function atrLinha(x, D) {
     const h = HORAS.m[e.id]?.[D.hoje];
     let horas = '';
     if (h && h.a && h.f) {     // só quando conta: fecha daqui a pouco, ou ainda vai abrir
-      // (a funcionar depois da hora de fecho: o /live manda, não se diz nada;
-      // 11/12: o horário dizia 21:00 e às 22:30 ainda havia filas)
+      // (a funcionar depois da hora de fecho dela: o /live manda, não se diz nada)
       const fh = hm2min(h.f) - D.ag;
       if (e.status === 'OPERATING' && fh > 0 && fh <= 90) horas = `<i class="mais">fecha às ${h0(h.f)}</i>`;
       else if (e.status === 'CLOSED' && D.ag < hm2min(h.a)) horas = `abre às ${h0(h.a)}`;
     }
+    if (e.depoisFecho) horas = `o parque fechou às ${h0(e.depoisFecho)}`;
     const { w, t } = x;
     const cmp = t == null ? '' : w != null && w <= t - 10 ? `<i class="menos">🟢 menos do que o costume (~${t})</i>`
       : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : ATR_O === 'top' ? '' : `costuma ~${t} min`;
@@ -4976,7 +5072,8 @@ function arrancarApp() {
   // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
   // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
   setInterval(() => {
-    if (document.visibilityState === 'visible') { carregarTudo(false); rastoAmostra(); aquiVerificar(); }
+    // (indexarLive: à hora de fecho do parque as atrações passam a fechadas, mesmo sem rede)
+    if (document.visibilityState === 'visible') { indexarLive(); carregarTudo(false); rastoAmostra(); aquiVerificar(); }
   }, 60000);
   rastoAmostra();
   document.addEventListener('visibilitychange', () => {

@@ -1067,11 +1067,21 @@ details.passados[open] > summary::after { content: " ▴"; }
 .eg-tx b { display: block; font-size: 15px; font-weight: 700; }
 .eg-tx small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--mu); }
 .eg-seta { flex: none; font-size: 24px; line-height: 1; color: #a3acbf; }
-.eg select { flex: none; width: 96px; min-height: 38px; padding: 6px 26px 6px 12px; border-radius: 10px; font-weight: 700;
-  font-variant-numeric: tabular-nums; }
-.eg.off .eg-bt { cursor: default; }
-.eg.off .eg-bt:active { opacity: 1; }
-.eg.off .eg-ic { background: #b9c1d1; }
+/* "Já fizemos": tocar na hora marca logo */
+.eg.fz { align-items: flex-start; }
+.eg.fz:active { opacity: 1; }
+.fz-cs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.fz-cs.fz-q { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cfd6e4; }
+.fz-c { min-width: 46px; border: 1.5px solid #bfe3cf; background: #fff; color: #136b45; border-radius: 999px; padding: 6px 11px;
+  font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fz-c.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.fz-c:active { transform: scale(.96); }
+.eg.fz.ok .eg-tx b { color: #136b45; }
+.fz-bts { display: flex; gap: 16px; margin-top: 6px; }
+.fz-bts .lnk { font-size: 13.5px; }
+.lnk.nao { color: #a12a39; }
+.eg-tx small.fz-era { display: inline; font-weight: 600; color: var(--mu); }
+.eg.fz-outra { justify-content: center; padding: 10px 14px; font-size: 13.5px; font-weight: 700; color: #136b45; }
 .ent-aqui { margin: 0 0 6px; padding: 14px; border: 1.5px solid #2f6fed; border-radius: 16px; background: linear-gradient(135deg, #eaf1ff, #f7f9ff); }
 .eq-tit { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #2f5bb7; }
 .eq-tit .ic { width: 16px; height: 16px; stroke-width: 1.5; }
