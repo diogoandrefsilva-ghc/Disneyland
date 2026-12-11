@@ -5,8 +5,9 @@
      t  a terra (TERRAS) · e  o emoji do desenho (quando não há foto)
      g  as etiquetas (GENEROS, separadas por espaço) · m  quanto dura (min, aprox.)
      d  a descrição · b  "bom saber" (o que interessa a quem vai com uma de 3 anos)
-     q  o que se procura na Wikimedia Commons para a foto, por ordem (vai-se à
-        seguinte quando uma não dá nada; no fim, o nome + "Disneyland Paris").
+     f  as fotos, escolhidas à mão na Wikimedia Commons (vistas uma a uma):
+        [caminho em upload.wikimedia.org/wikipedia/commons/, largura, autor,
+        licença, onde (só se não é a de Paris)]. Sem `f`, fica o desenho.
    As "Reserved viewing area: …" usam a do espetáculo (infoDe, em app.js). */
 
 // [nome, cor de cima, cor de baixo] — o fundo do desenho quando não há foto.
