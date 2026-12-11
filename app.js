@@ -4,13 +4,13 @@
    CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS (plano, avisos) ·
    AO VIVO (themeparks.wiki) · METEOROLOGIA (open-meteo) · NAVEGAÇÃO ·
    ECRÃ DO PLANO · MAPA DO PLANO · ECRÃ AO VIVO · ECRÃ ATRAÇÕES (e o mapa) ·
-   ECRÃ PRÓXIMOS · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM (ver · editar ·
+   ECRÃ PRÓXIMOS · ECRÃ COMER · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM (ver · editar ·
    não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH ·
    ARRANQUE. Desde o build 21 o Plano, o Ao vivo e a IA não se mostram (ver
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 21;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 22;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -104,6 +104,65 @@ const ALTURAS = [
   [/autopia/, 81, '1,32 m para conduzir sem adulto'], [/avengers|flight force/, 120],
   [/crush/, 107], [/rc racer/, 120], [/parachute drop/, 81], [/twilight zone|tower of terror/, 102],
 ];
+
+// O que há em cada restaurante, pelo nome (a api.themeparks.wiki só dá o nome,
+// o sítio e o horário): [nome, serviço, o que há (COZ), descrição, para ela].
+// Serviço: balcao (pede-se ao balcão) · mesa · buffet · lanche (quiosque) ·
+// cafe · bar. É aproximado (a ementa muda): confirma-se à porta. O que não
+// está aqui adivinha-se pelo nome (comInfo).
+const COMIDA = [
+  // Disneyland Park
+  [/casey.?s corner/, 'balcao', ['cachorro'], 'Cachorros-quentes e batatas fritas'],
+  [/market house deli/, 'balcao', ['leve'], 'Sandes e saladas'],
+  [/walt.?s/, 'mesa', ['frances'], 'Cozinha americana e francesa, à mesa'],
+  [/plaza gardens/, 'buffet', ['mundo'], 'Buffet variado'],
+  [/ice cream company|gibson girl|fantasia gelati/, 'lanche', ['doce'], 'Gelados'],
+  [/cookie kitchen|cable car bake/, 'cafe', ['doce', 'cafe'], 'Bolos, bolachas e café'],
+  [/coffee grinder/, 'cafe', ['cafe', 'doce'], 'Café, chá e bolos'],
+  [/silver spur/, 'mesa', ['carne'], 'Carnes grelhadas, à mesa'],
+  [/last chance cafe/, 'balcao', ['mexicano'], 'Tex-Mex'],
+  [/fuente del oro/, 'balcao', ['mexicano'], 'Cozinha mexicana: fajitas, chili, tacos'],
+  [/cowboy cookout/, 'balcao', ['burger', 'frango'], 'Barbecue: hambúrgueres, frango e costeletas'],
+  [/agrabah/, 'buffet', ['mundo'], 'Buffet de cozinha mediterrânica e oriental'],
+  [/captain jack/, 'mesa', ['peixe', 'mundo'], 'Cozinha caribenha e marisco, à mesa'],
+  [/colonel hathi/, 'balcao', ['pizza'], 'Pizza e massa'],
+  [/hakuna matata/, 'balcao', ['frango', 'mundo'], 'Frango e pratos de inspiração africana'],
+  [/cafe de la brousse/, 'lanche', [], 'Snacks e bebidas'],
+  [/auberge de cendrillon/, 'mesa', ['frances'], 'Cozinha francesa, à mesa, com as princesas', '👑'],
+  [/bella notte/, 'balcao', ['pizza'], 'Pizza e massa (d\'A Dama e o Vagabundo)'],
+  [/chalet de la marionnette/, 'balcao', ['burger', 'frango'], 'Hambúrgueres e frango'],
+  [/toad hall/, 'balcao', ['peixe'], 'Fish & chips'],
+  [/march hare/, 'lanche', ['doce'], 'Doces, snacks e bebidas'],
+  [/hyperion/, 'balcao', ['burger'], 'Hambúrgueres (no Videopolis)'],
+  [/pizza planet/, 'balcao', ['pizza'], 'Pizza e massa'],
+  // Disney Adventure World
+  [/chez remy/, 'mesa', ['frances'], 'Cozinha francesa, à mesa (Ratatouille)'],
+  [/en coulisse/, 'balcao', ['burger'], 'Hambúrgueres e saladas'],
+  [/stark factory/, 'balcao', ['pizza', 'leve'], 'Pizza, massa e saladas'],
+  [/pym kitchen/, 'buffet', ['mundo'], 'Buffet variado (Avengers Campus)'],
+  [/restaurant des stars/, 'buffet', ['mundo'], 'Buffet variado'],
+  [/cascadeurs/, 'balcao', ['burger', 'cachorro'], 'Diner americano: hambúrgueres e cachorros'],
+  [/nordic crowns/, null, ['mundo'], 'Em Arendelle (World of Frozen), cozinha de inspiração nórdica', '❄️'],
+  // Disney Village (se a fonte os trouxer)
+  [/mcdonald/, 'balcao', ['burger'], 'Hambúrgueres'],
+  [/five guys/, 'balcao', ['burger'], 'Hambúrgueres e batatas'],
+  [/earl of sandwich/, 'balcao', ['leve'], 'Sandes quentes e saladas'],
+  [/starbucks/, 'cafe', ['cafe', 'doce'], 'Café e bolos'],
+  [/rainforest/, 'mesa', ['burger', 'mundo'], 'Restaurante na floresta tropical, à mesa'],
+  [/annette.?s/, 'mesa', ['burger'], 'Diner americano dos anos 50, à mesa'],
+  [/steakhouse/, 'mesa', ['carne'], 'Carnes grelhadas, à mesa'],
+  [/vapiano/, 'balcao', ['pizza'], 'Pizza e massa feitas à frente'],
+  [/king ludwig/, 'mesa', ['carne', 'mundo'], 'Cozinha bávara, à mesa'],
+  [/cafe mickey/, 'mesa', ['mundo'], 'À mesa, com personagens Disney', '👧'],
+  [/brasserie rosalie/, 'mesa', ['frances'], 'Brasserie francesa'],
+  [/new york style sandwich/, 'balcao', ['leve'], 'Sandes'],
+];
+const COZ = {
+  burger: ['🍔', 'Hambúrguer'], pizza: ['🍕', 'Pizza e massa'], cachorro: ['🌭', 'Cachorro-quente'], frango: ['🍗', 'Frango'],
+  mexicano: ['🌮', 'Mexicano'], leve: ['🥪', 'Sandes e saladas'], peixe: ['🐟', 'Peixe'], carne: ['🥩', 'Carne'],
+  mundo: ['🌍', 'Do mundo'], frances: ['🥖', 'Francês'], doce: ['🍦', 'Gelados e doces'], cafe: ['☕', 'Café'],
+};
+const SERV = { balcao: '⚡ ao balcão', mesa: '🪑 à mesa', buffet: '🍽️ buffet', lanche: '🍿 quiosque', cafe: '☕ café', bar: '🍹 bar' };
 
 /* ── UTILITÁRIOS ─────────────────────────────────────────────────────── */
 const $ = (id) => document.getElementById(id);
@@ -429,7 +488,7 @@ async function carregarHorarios(forcar) {
 // espetáculos dos dois parques (os Próximos de amanhã vêm daqui); guarda só
 // os dias da viagem e o de hoje. Renova-se de 6 em 6 h
 // (a puxar o ecrã, de hora a hora); um id novo no plano busca-se logo.
-let HORAS = lsGet('dl_horas', { at: 0, m: {} });   // id → { dia: { s: ['13:15', …], a: '09:00', f: '20:00' } }
+let HORAS = lsGet('dl_horas', { at: 0, m: {} });   // id → { dia: { s: ['13:15', …], a: '09:00', f: '20:00', p: [['09:00', '20:00']] } }
 let _horas = null;
 async function carregarHoras(forcar) {
   if (_horas) return _horas;
@@ -437,6 +496,8 @@ async function carregarHoras(forcar) {
     ...PLANO.filter((i) => i.entidade_id && i.tipo !== 'reserva').map((i) => i.entidade_id),
     ...['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).filter((e) => e.entityType === 'ATTRACTION'
       || (e.entityType === 'SHOW' && !/^Reserved/i.test(e.name))).map((e) => e.id)),
+    // os restaurantes, depois de abrirem o separador Comer uma vez
+    ...(lsGet('dl_comer_usou', 0) ? comidas().map((r) => r.id) : []),
   ])];
   const velho = Date.now() - HORAS.at > (forcar ? 60 : 360) * 60000;
   const buscar = ids.filter((id) => velho || !HORAS.m[id]);
@@ -456,10 +517,13 @@ async function carregarHoras(forcar) {
             if (!dias.has(x.date) || !x.openingTime) continue;
             const o = h[x.date] || (h[x.date] = { s: [] });
             const a = x.openingTime.slice(11, 16), f = (x.closingTime || '').slice(11, 16);
-            if (x.type === 'OPERATING') { if (!o.a || a < o.a) o.a = a; if (f && (!o.f || f > o.f)) o.f = f; }
+            if (x.type === 'OPERATING') {
+              if (!o.a || a < o.a) o.a = a; if (f && (!o.f || f > o.f)) o.f = f;
+              if (f) (o.p || (o.p = [])).push([a, f]);   // os períodos (um restaurante fecha entre o almoço e o jantar)
+            }
             else if (!o.s.includes(a)) o.s.push(a);      // "Performance Time": uma sessão
           }
-          for (const o of Object.values(h)) o.s.sort();
+          for (const o of Object.values(h)) { o.s.sort(); if (o.p) o.p.sort((x, y) => x[0].localeCompare(y[0])); }
           m[id] = h; ok++;
         } catch (e) { }
       }));
@@ -588,8 +652,10 @@ let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
 let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou a próxima sessão) | perto
 let ATR_F = 'todas', ATR_Q = '';  // Atrações: filtro (todas | fav | ela | feitas) · pesquisa
 // (a ordem das Atrações, ATR_O, está na secção ECRÃ ATRAÇÕES)
-const TABS = ['atr', 'mapa', 'prox', 'avisos', 'mais'];
-const comGps = (t) => t === 'atr' || t === 'mapa' || t === 'prox';
+const TABS = ['atr', 'mapa', 'prox', 'comer', 'avisos', 'mais'];
+const comGps = (t) => t === 'atr' || t === 'mapa' || t === 'prox' || t === 'comer';
+// O mapa a ecrã inteiro (a página não rola): o separador Mapa e o Comer em mapa.
+const emMapa = () => TAB === 'mapa' || (TAB === 'comer' && COMER_V === 'mapa');
 function tab(t, semScroll) {
   if (!TABS.includes(t)) t = 'atr';
   TAB = t;
@@ -598,7 +664,7 @@ function tab(t, semScroll) {
   if (comGps(t)) lsSet('dl_tab', t);    // a app volta a abrir aqui
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('on', s.id === 's-' + t));
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === t));
-  document.body.classList.toggle('em-mapa', t === 'mapa');
+  document.body.classList.toggle('em-mapa', emMapa());
   if (t === 'avisos') { lsSet('dl_avisos_vistos', AVISOS[0]?.id || 0); pintarBadge(); }
   renderAtual();
   if (!semScroll) window.scrollTo(0, 0);
@@ -609,6 +675,7 @@ function renderAtual() {
   if (TAB === 'atr') renderAtracoes();
   else if (TAB === 'mapa') renderMapa();
   else if (TAB === 'prox') renderProximos();
+  else if (TAB === 'comer') renderComer();
   else if (TAB === 'avisos') renderAvisos();
   else renderMais();
 }
@@ -875,19 +942,42 @@ let MAPA = null, MAPA_W = null, MAPA_CAMADA = null, MAPA_DIA = null, MAPA_ASSIN 
 let MAPA_MK = {};          // id do item → marcador
 const GEO = { id: null, pos: null, mk: null, circ: null, centrou: false };
 
+// m: id → [lat, lng] (atrações, espetáculos, restaurantes). r: os restaurantes,
+// id → { n: nome, c: dlp | daw | vil } (vil: fora dos parques — a Disney
+// Village e os hotéis —, se o destino da api.themeparks.wiki os tiver).
 async function carregarLocais() {
-  if (Object.keys(LOCS.m).length && Date.now() - LOCS.at < 7 * 86400000) return false;
+  if (Object.keys(LOCS.m).length && LOCS.r && Date.now() - LOCS.at < 7 * 86400000) return false;
+  const sitio = (c) => {
+    const l = c.location;
+    if (!l || l.latitude == null || l.longitude == null) return null;
+    if (Math.abs(l.latitude - PONTO_GENERICO[0]) < 1e-5 && Math.abs(l.longitude - PONTO_GENERICO[1]) < 1e-5) return null;
+    return [l.latitude, l.longitude];
+  };
   try {
-    const rs = await Promise.all(['dlp', 'daw'].map((c) => fetchCom(`${TP_API}/entity/${PARQUES[c].id}/children`)
-      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })));
-    const m = {};
-    for (const r of rs) for (const c of r.children || []) {
-      const l = c.location;
-      if (!l || l.latitude == null || l.longitude == null) continue;
-      if (Math.abs(l.latitude - PONTO_GENERICO[0]) < 1e-5 && Math.abs(l.longitude - PONTO_GENERICO[1]) < 1e-5) continue;
-      m[c.id] = [l.latitude, l.longitude];
-    }
-    LOCS = { at: Date.now(), m }; lsSet('dl_locs', LOCS);
+    const json = (u) => fetchCom(u).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    const rs = await Promise.all(['dlp', 'daw'].map((c) => json(`${TP_API}/entity/${PARQUES[c].id}/children`)));
+    const m = {}, rest = {};
+    rs.forEach((r, i) => {
+      for (const c of r.children || []) {
+        const q = sitio(c);
+        if (q) m[c.id] = q;
+        if (c.entityType === 'RESTAURANT' && c.name) rest[c.id] = { n: c.name, c: ['dlp', 'daw'][i] };
+      }
+    });
+    // Fora dos parques: os restaurantes do destino que não são de nenhum parque
+    // e ficam no resort (se a fonte não os tiver, fica sem eles).
+    try {
+      const pk = await json(`${TP_API}/entity/${PARQUES.dlp.id}`);
+      if (pk.destinationId) {
+        const d = await json(`${TP_API}/entity/${pk.destinationId}/children`);
+        for (const c of d.children || []) {
+          const q = sitio(c);
+          if (c.entityType !== 'RESTAURANT' || !c.name || rest[c.id] || !q || metros(q, RESORT_C) > 2500) continue;
+          m[c.id] = q; rest[c.id] = { n: c.name, c: 'vil' };
+        }
+      }
+    } catch (e) { }
+    LOCS = { at: Date.now(), m, r: rest }; lsSet('dl_locs', LOCS);
     return true;
   } catch (e) { return false; }
 }
@@ -2196,7 +2286,7 @@ function renderAtracoes() {
 }
 
 function atrRefPintar(D) {
-  const el = $(TAB === 'prox' ? 'prox-ref' : 'atr-ref');
+  const el = $({ prox: 'prox-ref', comer: 'comer-ref' }[TAB] || 'atr-ref');
   if (!el) return;
   const ref = D ? D.ref : atrRef();
   const fresco = ref.gps && !ref.aqui && Date.now() - ref.at < 3 * 60000;
@@ -2337,13 +2427,14 @@ function renderMapa() {
 }
 // O mapa ocupa o ecrã entre o cabeçalho e a barra de baixo.
 function mapaAltura() {
-  const el = $('mapa-cheio');
-  if (!el || TAB !== 'mapa') return;
+  if (!emMapa()) return;
+  const el = $(TAB === 'comer' ? 'comer-mapa' : 'mapa-cheio'), M = TAB === 'comer' ? CM : AM;
+  if (!el) return;
   const h = window.innerHeight - el.getBoundingClientRect().top - window.scrollY - ($('nav')?.offsetHeight || 64) - 10;
-  el.style.height = Math.max(280, Math.round(h)) + 'px';
-  if (AM.map) AM.map.invalidateSize();
+  el.style.height = Math.max(260, Math.round(h)) + 'px';
+  if (M.map) M.map.invalidateSize();
 }
-window.addEventListener('resize', () => { if (TAB === 'mapa') mapaAltura(); });
+window.addEventListener('resize', () => mapaAltura());
 const mapaDestaque = (x) => x.fav || x.feitas.length > 0 || x.aqui;
 async function atrMapaMontar() {
   try { await garantirLeaflet(); } catch (e) {
@@ -2489,7 +2580,7 @@ function atrMapaDesenhar(D) {
     } else {
       if (o) o.mk.remove();
       const mk = L.marker(p, { icon: atrIcone(html), zIndexOffset: zi, keyboard: false }).addTo(AM.camada);
-      const pp = L.popup({ maxWidth: 260, minWidth: 210, maxHeight: 300, closeButton: false, autoPanPadding: [16, 16] }).setContent(pop);
+      const pp = L.popup({ maxWidth: 260, minWidth: 210, maxHeight: 300, closeButton: false, autoPanPaddingTopLeft: [16, 56], autoPanPaddingBottomRight: [16, 16] }).setContent(pop);
       pp._chave = ids[0];
       mk.bindPopup(pp);
       o = { mk, p, html, pop, zi };
@@ -2504,17 +2595,19 @@ function atrMapaDesenhar(D) {
   if (reabrir != null && !Object.values(novos).some((o) => o.mk.isPopupOpen())) AM.mk[reabrir]?.openPopup();
 }
 
-function atrEuPintar() {
-  if (!AM.map) return;
+// O ponto azul (no mapa das atrações e no do Comer).
+function atrEuPintar() { euPintar(AM); euPintar(CM); }
+function euPintar(M) {
+  if (!M.map) return;
   const p = ATG.pos && Date.now() - ATG.at < 5 * 60000 ? ATG.pos : null;
   if (!p) {
-    if (AM.eu) { AM.eu.remove(); AM.euCirc.remove(); AM.eu = null; AM.euCirc = null; }
+    if (M.eu) { M.eu.remove(); M.euCirc.remove(); M.eu = null; M.euCirc = null; }
     return;
   }
-  if (!AM.eu) {
-    AM.euCirc = L.circle(p, { radius: ATG.acc || 30, stroke: false, fillColor: '#2f7cf6', fillOpacity: .15, interactive: false }).addTo(AM.map);
-    AM.eu = L.circleMarker(p, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f7cf6', fillOpacity: 1, interactive: false }).addTo(AM.map);
-  } else { AM.eu.setLatLng(p); AM.euCirc.setLatLng(p).setRadius(ATG.acc || 30); }
+  if (!M.eu) {
+    M.euCirc = L.circle(p, { radius: ATG.acc || 30, stroke: false, fillColor: '#2f7cf6', fillOpacity: .15, interactive: false }).addTo(M.map);
+    M.eu = L.circleMarker(p, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f7cf6', fillOpacity: 1, interactive: false }).addTo(M.map);
+  } else { M.eu.setLatLng(p); M.euCirc.setLatLng(p).setRadius(ATG.acc || 30); }
 }
 
 // O mapa vai lá e abre o balão.
@@ -2534,7 +2627,7 @@ function atrVerNoMapa(id) {
 }
 
 // ── onde estão ──
-// O GPS das Atrações, do Mapa e dos Próximos: liga sozinho se já deram
+// O GPS das Atrações, do Mapa, dos Próximos e do Comer: liga sozinho se já deram
 // autorização (senão, no botão), só com um deles à frente; partilha a posição
 // com a IA e o rasto.
 async function atrGeoAuto() {
@@ -2568,6 +2661,7 @@ function atrGeoIniciar(manual) {
       if (TAB === 'atr') atrLista();
       else if (TAB === 'prox') proxLista();
       else if (TAB === 'mapa') atrMapaDesenhar();
+      else if (TAB === 'comer') comerAtualizar();
     }
   }, (err) => {
     atrGeoParar();
@@ -2577,12 +2671,14 @@ function atrGeoIniciar(manual) {
     atrRefPintar();
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
   AM.w?.querySelector('.geo')?.classList.add('on');
+  CM.w?.querySelector('.geo')?.classList.add('on');
   atrRefPintar();
 }
 function atrGeoParar() {
   if (ATG.geo != null && navigator.geolocation) navigator.geolocation.clearWatch(ATG.geo);
   ATG.geo = null;
   AM.w?.querySelector('.geo')?.classList.remove('on');
+  CM.w?.querySelector('.geo')?.classList.remove('on');
 }
 function atrOndeEstou() {
   if (ATG.pos && AM.map && Date.now() - ATG.at < 5 * 60000) AM.map.setView(ATG.pos, Math.max(AM.map.getZoom(), 17));
@@ -2800,6 +2896,405 @@ async function marcApagar(id) {
     PLANO = PLANO.filter((x) => x.id !== id); lsSet('dl_plano', PLANO);
     fecharFolha(); renderAtual();
   } catch (e) { toast('Não apagou: ' + e.message, 1); }
+}
+
+/* ── ECRÃ COMER ──────────────────────────────────────────────────────────
+   Só comida e bebida: os restaurantes, quiosques e cafés dos dois parques (e
+   os de fora, a Disney Village, se a fonte os tiver: LOCS.r), em ☰ Lista ou
+   🗺️ Mapa (dl_comer_v). Para quem não consegue escolher: o momento (Refeição
+   · Lanche e doces · Café e bebidas; à hora de almoço e de jantar começa em
+   Refeição), o que apetece (🍔 🍕 🌭 …, só os que há) e "🎲 Escolham por nós"
+   (um dos 5 mais perto, aberto agora, ao balcão; o mais perto mais vezes;
+   "🎲 Outro" não repete). O que há em cada um vem de COMIDA (pelo nome; o
+   resto adivinha-se pelo nome); o horário, do /schedule de cada um (HORAS,
+   com os períodos: um restaurante fecha entre o almoço e o jantar; busca-se
+   depois de abrirem o separador uma vez: dl_comer_usou), e o estado do /live.
+   À mesa e buffets (costumam precisar de reserva) ficam à parte. As mesas
+   marcadas (as refeições do plano ligadas a um restaurante) vão em cima. */
+let COMER_V = lsGet('dl_comer_v', 'lista');     // lista | mapa
+let COMER_M = null;                             // tudo | ref | lan | beb (null: pela hora)
+let COMER_K = 'tudo';                           // o que apetece (uma chave de COZ)
+let COMER_SORTE = null;                         // { id, vistos: [ids] }
+const COMER_AB = {};                            // os grupos fechados que abriram
+const CM = { w: null, map: null, camada: null, eu: null, euCirc: null, mks: {}, mk: {}, aberto: null, focar: null };
+const MOMENTOS = [['tudo', 'Tudo'], ['ref', '🍽️ Refeição'], ['lan', '🍦 Lanche'], ['beb', '☕ Bebidas']];
+
+const horaDeComer = (ag) => (ag >= 660 && ag < 870) || (ag >= 1080 && ag < 1290);   // 11h–14h30 · 18h–21h30
+const comerMomento = () => COMER_M || (horaDeComer(agoraEm(TZ).min) ? 'ref' : 'tudo');
+function comidas() {
+  const m = new Map();
+  for (const c of ['dlp', 'daw']) for (const x of LIVE[c] || []) if (x.entityType === 'RESTAURANT') m.set(x.id, { id: x.id, n: x.name, c });
+  for (const [id, r] of Object.entries(LOCS.r || {})) if (!m.has(id)) m.set(id, { id, n: r.n, c: r.c });
+  return [...m.values()].filter((r) => r.n && !/^reserved/i.test(r.n));
+}
+const _comInfo = new Map();
+function comInfo(nome) {
+  if (_comInfo.has(nome)) return _comInfo.get(nome);
+  const n = semAcento(nome), c = COMIDA.find(([r]) => r.test(n));
+  let s = null, k = [], d = '', ela = '';
+  if (c) { s = c[1]; k = c[2]; d = c[3]; ela = c[4] || ''; }
+  else {
+    if (/ice cream|gelat|glace|sundae/.test(n)) { s = 'lanche'; k = ['doce']; }
+    else if (/popcorn|pop corn|churro|pretzel|snack|\bcart\b|chariot|kiosk|kiosque|refreshment|treat|sweet|candy|confiserie/.test(n)) s = 'lanche';
+    else if (/coffee|bakery|bake shop|boulangerie|patisserie|cookie/.test(n)) { s = 'cafe'; k = ['cafe', 'doce']; }
+    else if (/\bbar\b|lounge|\bpub\b/.test(n)) s = 'bar';
+    for (const [re, kk] of [[/pizz/, 'pizza'], [/burger/, 'burger'], [/hot ?dog/, 'cachorro'], [/chicken|poulet/, 'frango'],
+      [/taco|mexic|cantina/, 'mexicano'], [/sandwich|\bdeli\b/, 'leve'], [/steak|grill/, 'carne']]) if (re.test(n) && !k.includes(kk)) k.push(kk);
+  }
+  const g = s === 'lanche' ? ['lan'] : s === 'cafe' ? ['lan', 'beb'] : s === 'bar' ? ['beb'] : ['ref'];
+  const ic = (k[0] && COZ[k[0]][0]) || { lanche: '🍿', cafe: '☕', bar: '🍹' }[s] || '🍽️';
+  const o = { s, k, d, ela, g, ic, sent: s === 'mesa' || s === 'buffet' };
+  _comInfo.set(nome, o);
+  return o;
+}
+// Aberto agora? Pelo horário do dia (os períodos) e pelo /live; sem nenhum dos
+// dois, não se sabe (ab: null).
+function comEstado(id, hoje, ag) {
+  const H = HORAS.m[id], h = H?.[hoje], st = ENT.get(id)?.status;
+  const per = h ? (h.p?.length ? h.p : h.a && h.f ? [[h.a, h.f]] : []) : [];
+  const fimDe = (a, f) => { const x = hm2min(f); return x <= hm2min(a) ? x + 1440 : x; };
+  if (per.length) {
+    const ja = per.find(([a, f]) => hm2min(a) <= ag && ag < fimDe(a, f));
+    if (ja && st !== 'CLOSED' && st !== 'REFURBISHMENT') return { ab: true, ate: ja[1], fechaJa: fimDe(ja[0], ja[1]) - ag <= 30 };
+    const prox = per.find(([a]) => hm2min(a) > ag);
+    if (prox) return { ab: false, abre: prox[0] };
+    return { ab: false, fechou: !ja };
+  }
+  if (st === 'OPERATING') return { ab: true };
+  if (st === 'CLOSED' || st === 'REFURBISHMENT') return { ab: false, obras: st === 'REFURBISHMENT' };
+  if (H && Object.keys(H).length) return { ab: false, hojeNao: true };
+  return { ab: null };
+}
+function comEstTxt(est) {
+  if (est.ab === true) return est.ate ? `<span class="${est.fechaJa ? 'nao-txt' : 'ok-txt'}">${est.fechaJa ? 'fecha às' : 'aberto até às'} ${h0(est.ate)}</span>` : '<span class="ok-txt">aberto agora</span>';
+  if (est.ab === null) return 'sem horário (vejam à porta)';
+  if (est.abre) return `abre às <b>${h0(est.abre)}</b>`;
+  return `<span class="nao-txt">${est.obras ? 'em obras' : est.fechou ? 'já fechou hoje' : est.hojeNao ? 'fechado hoje' : 'fechado agora'}</span>`;
+}
+// As mesas marcadas (as refeições do plano ligadas a um restaurante), de hoje e de amanhã.
+function mesasMarcadas(hoje) {
+  const am = diaSeguinte(hoje), m = new Map();
+  for (const i of PLANO) {
+    if (i.tipo !== 'refeicao' || !i.entidade_id || !i.hora || i.nao_feito || (i.dia !== hoje && i.dia !== am)) continue;
+    if (!m.has(i.entidade_id) || i.dia === hoje) m.set(i.entidade_id, i);
+  }
+  return m;
+}
+const ondeCom = (c) => (c === 'vil' ? 'fora dos parques' : PARQUES[c]?.curto || '');
+
+function comerDados() {
+  const a = agoraEm(TZ), ag = a.min, hoje = a.data;
+  const ref = atrRef(), M = comerMomento(), marc = mesasMarcadas(hoje);
+  const lst = [];
+  for (const r of comidas()) {
+    const inf = comInfo(r.n);
+    if (M !== 'tudo' && !inf.g.includes(M)) continue;
+    if (COMER_K !== 'tudo' && !inf.k.includes(COMER_K)) continue;
+    const q = posEnt(r.id);
+    lst.push({ id: r.id, n: r.n, c: r.c, inf, q, d: q ? metros(ref.p, q) : null, est: comEstado(r.id, hoje, ag), marc: marc.get(r.id) || null });
+  }
+  lst.sort((x, y) => ((x.d ?? 1e9) - (y.d ?? 1e9)) || nomeOrdem(x.n).localeCompare(nomeOrdem(y.n)));
+  return { lst, ref, pqAqui: parqueOnde(ref), ag, hoje, M, marc };
+}
+
+function comerVista(v) {
+  COMER_V = v; lsSet('dl_comer_v', v);
+  document.body.classList.toggle('em-mapa', emMapa());
+  window.scrollTo(0, 0);
+  renderComer();
+}
+function comerMomentoMudar(m) { COMER_M = m; COMER_K = 'tudo'; COMER_SORTE = null; renderComer(); }
+function comerApetece(k) { COMER_K = COMER_K === k ? 'tudo' : k; COMER_SORTE = null; renderComer(); }
+
+function renderComer() {
+  if (!lsGet('dl_comer_usou', 0)) {       // os horários dos restaurantes: só a partir de agora
+    lsSet('dl_comer_usou', 1);
+    carregarHoras().then((ok) => { if (ok && TAB === 'comer') comerAtualizar(); }, () => { });
+  }
+  const M = comerMomento(), sec = $('s-comer'), todas = comidas();
+  // Os controlos só se refazem quando muda o que mostram (senão a fila de
+  // chips voltava ao início a cada minuto).
+  const k = [COMER_V, M, COMER_K, todas.length > 0].join('|');
+  if (sec.dataset.k !== k) {
+    sec.dataset.k = k;
+    let html = `<div class="atr-ctl"><div class="seg mini">${[['lista', '☰ Lista'], ['mapa', '🗺️ Mapa']].map(([v, t]) =>
+      `<button type="button" class="${COMER_V === v ? 'on' : ''}" onclick="comerVista('${v}')">${t}</button>`).join('')}</div></div>`;
+    if (COMER_V === 'lista') html += '<div id="comer-marc"></div><div id="comer-ref" class="atr-ref"></div>';
+    html += '<div class="chips atr-chips">' + MOMENTOS.map(([m, t]) =>
+      `<button type="button" class="chip${M === m ? ' on' : ''}" onclick="comerMomentoMudar('${m}')">${t}</button>`).join('') + '</div>';
+    // O que apetece: só o que há (numa refeição, sem os doces e o café).
+    if (M === 'tudo' || M === 'ref') {
+      const ks = new Set(todas.map((r) => comInfo(r.n)).filter((i) => M === 'tudo' || i.g.includes('ref')).flatMap((i) => i.k));
+      if (M === 'ref') { ks.delete('doce'); ks.delete('cafe'); }
+      const lst = Object.keys(COZ).filter((x) => ks.has(x));
+      if (lst.length) {
+        html += `<div class="chips atr-chips com-k"><span class="chips-lb">Apetece:</span>` + lst.map((x) =>
+          `<button type="button" class="chip${COMER_K === x ? ' on' : ''}" onclick="comerApetece('${x}')">${COZ[x][0]} ${COZ[x][1]}</button>`).join('') + '</div>';
+      }
+    }
+    html += COMER_V === 'mapa' ? '<div id="comer-mapa" class="mapa-cheio"></div>' : '<div id="comer-sorte"></div><div id="comer-lista"></div>';
+    sec.innerHTML = html;
+  }
+  comerAtualizar();
+  atrGeoAuto();
+}
+function comerAtualizar() {
+  if (TAB !== 'comer' || !$('s-comer').firstChild) return;
+  const D = comerDados();
+  atrRefPintar(D);
+  const mk = $('comer-marc');
+  if (mk) mk.innerHTML = comerMarcHtml(D);
+  if (COMER_V === 'mapa') { mapaAltura(); comerMapaMontar(); }
+  else { comerSorteHtml(D); comerLista(D); }
+}
+// Em cima: as mesas marcadas que ainda vêm (hoje, e amanhã).
+function comerMarcHtml(D) {
+  const l = [...D.marc.values()].filter((i) => i.dia !== D.hoje || hm2min(i.hora) + 60 > D.ag)
+    .sort((a, b) => (a.dia + a.hora).localeCompare(b.dia + b.hora));
+  if (!l.length || !DIAS.includes(D.hoje)) return '';
+  return '<div class="com-marc"><span>✅ Mesa marcada:</span>' + l.map((i) => `<button type="button" onclick="abrirComida('${i.entidade_id}')"><b>${i.dia === D.hoje ? 'hoje' : 'amanhã'} ${h0(hhmm(i.hora))}</b> · ${esc(i.titulo.replace(/^(almoço|jantar|lanche) n[oa]s? /i, ''))}</button>`).join('') + '</div>';
+}
+
+function comerLinha(x, D) {
+  const { inf, est } = x;
+  const pe = x.d != null ? minutosAPe(x.d) : null;
+  const l2 = [inf.s ? SERV[inf.s] : '', comEstTxt(est), x.c !== D.pqAqui ? ondeCom(x.c) : ''].filter(Boolean).join(' · ');
+  return `<div class="lv com${est.ab === false ? ' fe' : ''}${COMER_SORTE?.id === x.id ? ' sorte' : ''}" onclick="abrirComida('${x.id}')">`
+    + `<span class="com-ic">${inf.ic}</span><div class="lv-tx"><b>${esc(x.n)}${inf.ela ? ' ' + inf.ela : ''}</b>`
+    + (inf.d ? `<small class="com-d">${esc(inf.d)}</small>` : '') + `<small>${l2}</small>`
+    + (x.marc ? `<small class="feita">✅ Mesa marcada ${x.marc.dia === D.hoje ? 'hoje' : 'amanhã'} às ${h0(hhmm(x.marc.hora))}</small>` : '')
+    + '</div>' + (pe != null ? `<span class="com-pe"><b>${pe}</b><small>min a pé</small></span>` : '') + '</div>';
+}
+function comerLista(D) {
+  const el = $('comer-lista');
+  if (!el) return;
+  D = D || comerDados();
+  if (!D.lst.length) {
+    el.innerHTML = `<div class="vazio">${comidas().length ? 'Nada com estes filtros.' : 'Ainda sem a lista dos restaurantes (precisa de rede da primeira vez).'}</div>`;
+    return;
+  }
+  const linhas = (l) => `<div class="lista">${l.map((x) => comerLinha(x, D)).join('')}</div>`;
+  const grupo = (k, tit, l, aberto, dica) => (l.length ? `<details class="atr-fech"${COMER_AB[k] ?? aberto ? ' open' : ''} ontoggle="COMER_AB['${k}']=this.open">`
+    + `<summary>${tit} · ${l.length}</summary>${dica ? `<p class="atr-dica">${dica}</p>` : ''}${linhas(l)}</details>` : '');
+  const ja = D.lst.filter((x) => !x.inf.sent && x.est.ab === true);
+  const nsei = D.lst.filter((x) => !x.inf.sent && x.est.ab === null);
+  const sent = D.lst.filter((x) => x.inf.sent).sort((a, b) => ((b.est.ab === true) - (a.est.ab === true)) || ((a.d ?? 1e9) - (b.d ?? 1e9)));
+  const tarde = D.lst.filter((x) => !x.inf.sent && x.est.ab === false && x.est.abre)
+    .sort((a, b) => (hm2min(a.est.abre) - hm2min(b.est.abre)) || ((a.d ?? 1e9) - (b.d ?? 1e9)));
+  const fech = D.lst.filter((x) => !x.inf.sent && x.est.ab === false && !x.est.abre);
+  let html = ja.length ? '<h4 class="com-h">Abertos agora · do mais perto</h4>' + linhas(ja)
+    : `<div class="vazio">Nada aberto agora com estes filtros${tarde.length ? ' — vejam os que abrem mais tarde' : ''}.</div>`;
+  html += grupo('nsei', 'Sem horário conhecido', nsei, !ja.length, 'A fonte não deu o horário: vejam à porta.');
+  html += grupo('sent', '🪑 À mesa e buffets', sent, false, 'Costumam precisar de reserva (na app oficial).');
+  html += grupo('tarde', 'Abrem mais tarde hoje', tarde, !ja.length);
+  html += grupo('fech', 'Fechados', fech, false);
+  html += '<p class="atr-dica com-nota">O que há em cada um é aproximado: a ementa confirma-se à porta.</p>';
+  el.innerHTML = html;
+}
+
+// ── 🎲 Escolham por nós ──
+// Um dos 5 mais perto (até ao dobro do mais perto, ou 8 min), aberto agora (e
+// não a fechar daqui a ≤30 min) e ao balcão (à mesa e buffets precisam de
+// reserva), com os filtros que estão; o mais perto sai mais vezes. Com "Tudo",
+// à hora de comer só refeições, fora dela lanches e cafés. "Outro" não repete
+// (até esgotar os 5).
+function comerSortear() {
+  const D = comerDados();
+  let c = D.lst.filter((x) => !x.inf.sent && x.est.ab === true);
+  if (c.some((x) => !x.est.fechaJa)) c = c.filter((x) => !x.est.fechaJa);     // não um que fecha daqui a ≤30 min
+  if (D.M === 'tudo') {
+    const g = horaDeComer(D.ag) ? 'ref' : 'lan';
+    if (c.some((x) => x.inf.g.includes(g))) c = c.filter((x) => x.inf.g.includes(g));
+  }
+  if (!c.length) c = D.lst.filter((x) => !x.inf.sent && x.est.ab === null);
+  if (!c.length) { toast('Não há nada aberto com estes filtros 😕', 1); return; }
+  // Perto a sério: até ao dobro do mais perto (ou 8 min), se ficarem pelo menos 3.
+  const m0 = c[0].d != null ? minutosAPe(c[0].d) : null;
+  const perto = m0 == null ? c : c.filter((x) => x.d != null && minutosAPe(x.d) <= Math.max(8, 2 * m0));
+  if (perto.length >= 3) c = perto;
+  let vistos = COMER_SORTE?.vistos || [];
+  let pool = c.filter((x) => !vistos.includes(x.id)).slice(0, 5);
+  if (!pool.length || vistos.length >= 5) { vistos = COMER_SORTE ? [COMER_SORTE.id] : []; pool = c.filter((x) => !vistos.includes(x.id)).slice(0, 5); }
+  if (!pool.length) pool = c.slice(0, 1);
+  const pesos = pool.map((x, i) => pool.length - i);
+  let r = Math.random() * pesos.reduce((a, b) => a + b, 0), x = pool[0];
+  for (let i = 0; i < pool.length; i++) { r -= pesos[i]; if (r <= 0) { x = pool[i]; break; } }
+  COMER_SORTE = { id: x.id, vistos: [...vistos, x.id] };
+  if (COMER_V === 'mapa') { comerMapaDesenhar(); comerFocar(x.id); }
+  else { comerSorteHtml(D); comerLista(D); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+}
+function comerSorteFechar() { COMER_SORTE = null; comerAtualizar(); }
+function comerSorteHtml(D) {
+  const el = $('comer-sorte');
+  if (!el) return;
+  const x = COMER_SORTE && D.lst.find((y) => y.id === COMER_SORTE.id);
+  if (!x) {
+    el.innerHTML = `<div class="card com-sorte0"><div><b>Não sabem o que escolher?</b><small>Um perto de vocês, aberto agora${COMER_K !== 'tudo'
+      ? ', com ' + COZ[COMER_K][1].toLowerCase() : ''}.</small></div><button type="button" class="btn-pri" onclick="comerSortear()">🎲 Escolham por nós</button></div>`;
+    return;
+  }
+  const info = [x.inf.s ? SERV[x.inf.s] : '', comEstTxt(x.est), x.d != null ? aPeTxt(x.d) : '', x.c !== D.pqAqui ? ondeCom(x.c) : ''].filter(Boolean).join(' · ');
+  el.innerHTML = `<div class="card com-sorte"><div class="com-s-cab"><span class="com-s-ic">${x.inf.ic}</span>`
+    + `<div class="com-s-tx"><small>🎲 Que tal…</small><b>${esc(x.n)}${x.inf.ela ? ' ' + x.inf.ela : ''}</b></div>`
+    + `<button type="button" class="aq-x" aria-label="Fechar" onclick="comerSorteFechar()">✕</button></div>`
+    + (x.inf.d ? `<p class="com-s-d">${esc(x.inf.d)}</p>` : '') + `<p class="com-s-i">${info}</p>`
+    + `<div class="com-s-bts">${x.q ? `<a class="btn-pri" href="${gmapsAPe(x.q)}" target="_blank" rel="noopener">🚶 Ir a pé</a>` : ''}`
+    + `<button type="button" class="btn-sec" onclick="comerSortear()">🎲 Outro</button>`
+    + `<button type="button" class="btn-sec" onclick="abrirComida('${x.id}')">Ver</button></div></div>`;
+}
+
+// ── a folha de um restaurante ──
+function abrirComida(id) {
+  const r = comidas().find((y) => y.id === id);
+  if (!r) return;
+  const a = agoraEm(TZ), inf = comInfo(r.n), est = comEstado(id, a.data, a.min);
+  const pers = (h) => (h ? (h.p?.length ? h.p : h.a && h.f ? [[h.a, h.f]] : []) : []);
+  const am = diaSeguinte(a.data), per = pers(HORAS.m[id]?.[a.data]), perA = DIAS.includes(am) ? pers(HORAS.m[id]?.[am]) : [];
+  const q = posEnt(id), ref = atrRef();
+  const marc = PLANO.filter((i) => i.entidade_id === id && i.tipo === 'refeicao' && !i.nao_feito && i.hora && i.dia >= a.data);
+  const txt = (l) => l.map(([x, y]) => `${h0(x)}–${h0(y)}`).join(' · ');
+  abrirFolha(`<h3>${inf.ic} ${esc(r.n)}${inf.ela ? ' ' + inf.ela : ''}</h3>
+    <p class="mu">${esc(r.c === 'vil' ? 'Fora dos parques' : PARQUES[r.c].nome)}${inf.s ? ' · ' + SERV[inf.s] : ''}</p>
+    ${inf.d ? `<p>${esc(inf.d)}</p>` : ''}
+    ${inf.k.length ? `<p class="com-ks">${inf.k.map((k) => `<span>${COZ[k][0]} ${COZ[k][1]}</span>`).join('')}</p>` : ''}
+    <p>Agora: <b>${comEstTxt(est)}</b></p>
+    ${per.length ? `<p class="mu">Hoje: ${txt(per)}</p>` : ''}
+    ${perA.length ? `<p class="mu">Amanhã: ${txt(perA)}</p>` : ''}
+    ${inf.sent ? '<p class="mu">🪑 Costuma precisar de reserva (na app oficial).</p>' : ''}
+    ${marc.map((i) => `<p class="ok-txt">✅ Mesa marcada: ${i.dia === a.data ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}${i.nota ? ` <small class="mu">(${esc(i.nota.replace(/^✅\s*/, ''))})</small>` : ''}</p>`).join('')}
+    ${q ? `<p class="mu">${aPeTxt(metros(ref.p, q))} desde ${esc(ref.txt)}</p><div class="ent-ir">${btnGmaps(q)}<button type="button" class="btn-sec" onclick="comerVerNoMapa('${id}')">🗺️ No mapa</button></div>` : ''}
+    ${inf.d ? '<p class="mu com-nota">É aproximado: a ementa confirma-se à porta.</p>' : ''}
+    <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button></div>`);
+}
+function comerVerNoMapa(id) {
+  fecharFolha();
+  // Se os filtros o escondem, tiram-se.
+  if (!comerDados().lst.some((x) => x.id === id)) { COMER_M = 'tudo'; COMER_K = 'tudo'; }
+  COMER_V = 'mapa'; lsSet('dl_comer_v', 'mapa');
+  CM.focar = id;
+  if (TAB !== 'comer') tab('comer'); else { document.body.classList.add('em-mapa'); renderComer(); }
+}
+
+// ── o mapa ──
+// Cada sítio é o emoji do que há; aberto = branco com anel verde; não se sabe
+// = branco; fechado (ou só mais tarde) = pequeno e cinzento. Anel dourado: o
+// que o 🎲 escolheu; ✅: mesa marcada. Juntam-se os que se tapariam (<28 px).
+async function comerMapaMontar() {
+  try { await garantirLeaflet(); } catch (e) {
+    const sl = $('comer-mapa');
+    if (sl) sl.innerHTML = '<div class="vazio">O mapa precisa de rede da primeira vez que abre.</div>';
+    return;
+  }
+  const slot = $('comer-mapa');
+  if (!slot || TAB !== 'comer' || COMER_V !== 'mapa') return;
+  if (!CM.w) {
+    CM.w = document.createElement('div');
+    CM.w.className = 'mapa-w';
+    CM.w.innerHTML = '<div class="mapa atr-mapa"></div>'
+      + '<div class="mapa-leg"><span><i class="lg-ab"></i>aberto</span><span><i class="lg-fe"></i>fechado ou mais tarde</span></div>'
+      + '<button type="button" class="com-mapa-sorte" onclick="comerSortear()">🎲 Escolham por nós</button><div class="mapa-bts">'
+      + '<button type="button" aria-label="Ver todos" onclick="comerEnquadrar()">⤢</button>'
+      + '<button type="button" aria-label="Onde estou" class="geo" onclick="comerOndeEstou()">📍</button></div>';
+  }
+  if (CM.w.parentNode !== slot) slot.appendChild(CM.w);
+  if (!CM.map) {
+    CM.map = L.map(CM.w.firstChild, { zoomControl: false, minZoom: 14, maxBounds: [[48.845, 2.735], [48.895, 2.83]] });
+    camadaMosaicos({ attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(CM.map);
+    CM.map.attributionControl.setPrefix(false);
+    CM.camada = L.layerGroup().addTo(CM.map);
+    CM.map.on('popupopen', (ev) => { CM.aberto = ev.popup._chave ?? null; });
+    CM.map.on('popupclose', (ev) => { if (CM.aberto === ev.popup._chave) CM.aberto = null; });
+    CM.map.on('zoomend', () => { comerNomes(); comerMapaDesenhar(); });
+    comerEnquadrar(true);
+  } else CM.map.invalidateSize();
+  CM.w.querySelector('.geo').classList.toggle('on', ATG.geo != null);
+  comerNomes();
+  comerMapaDesenhar();
+  euPintar(CM);
+  if (CM.focar) { const id = CM.focar; CM.focar = null; comerFocar(id); }
+}
+function comerNomes() { if (CM.map) CM.w.classList.toggle('nomes', CM.map.getZoom() >= 18); }
+function comerEnquadrar(inicial) {
+  if (!CM.map) return;
+  const ref = atrRef();
+  if (inicial && ref.gps) { CM.map.setView(ref.p, 17); return; }
+  const pts = comerDados().lst.filter((x) => x.q).map((x) => x.q);
+  if (ref.gps) pts.push(ref.p);
+  if (pts.length >= 2) CM.map.fitBounds(pts, { paddingTopLeft: [30, 64], paddingBottomRight: [30, 60], maxZoom: 18 });
+  else if (pts.length === 1) CM.map.setView(pts[0], 17);
+  else CM.map.fitBounds(PARQUES_B);
+}
+function comerOndeEstou() {
+  if (ATG.pos && CM.map && Date.now() - ATG.at < 5 * 60000) CM.map.setView(ATG.pos, Math.max(CM.map.getZoom(), 17));
+  atrGeoIniciar(true);
+}
+function comMk(xs) {
+  const x = xs[0];
+  const nome = xs.length > 1 ? `${x.n} +${xs.length - 1}` : x.n;
+  let cls = 'cmk' + (xs.some((y) => y.est.ab === true) ? ' ab' : xs.some((y) => y.est.ab === null) ? ' ns' : ' fe');
+  if (xs.some((y) => y.id === COMER_SORTE?.id)) cls += ' sorte';
+  return `<div class="${cls}">${x.inf.ic}${xs.some((y) => y.marc) ? '<i class="ok">✅</i>' : ''}`
+    + (xs.length > 1 ? `<i class="n">${xs.length}</i>` : '') + `<span class="nm">${esc(nome)}</span></div>`;
+}
+function comPopup(xs, D) {
+  const sorte = xs.some((y) => y.id === COMER_SORTE?.id);
+  return '<div class="pp ap">' + (sorte ? '<small class="com-pp-s">🎲 Que tal…</small>' : '') + xs.map((x) => `<div class="ap-it" onclick="abrirComida('${x.id}')">`
+    + `<div class="ap-cab"><b>${x.inf.ic} ${esc(x.n)}${x.inf.ela ? ' ' + x.inf.ela : ''}</b></div>`
+    + (x.inf.d ? `<small>${esc(x.inf.d)}</small>` : '')
+    + `<small>${[x.inf.s ? SERV[x.inf.s] : '', comEstTxt(x.est)].filter(Boolean).join(' · ')}</small>`
+    + (x.d != null ? `<small>${aPeTxt(x.d)}${x.c !== D.pqAqui ? ' · ' + ondeCom(x.c) : ''}</small>` : '')
+    + (x.marc ? `<small class="ok-txt">✅ Mesa marcada ${x.marc.dia === D.hoje ? 'hoje' : 'amanhã'} às ${h0(hhmm(x.marc.hora))}</small>` : '')
+    + '<span class="pp-abrir">Ver ›</span></div>').join('')
+    + `<a class="pp-ir" href="${gmapsAPe(xs[0].q)}" target="_blank" rel="noopener">🚶 Ir a pé · Google Maps</a>`
+    + (sorte ? '<button type="button" class="com-pp-outro" onclick="comerSortear()">🎲 Outro</button>' : '') + '</div>';
+}
+function comerMapaDesenhar() {
+  if (!CM.map || TAB !== 'comer' || COMER_V !== 'mapa' || !CM.w.isConnected) return;
+  const D = comerDados(), z = CM.map.getZoom();
+  // A cara de um grupo: o escolhido pelo 🎲, depois o aberto mais perto.
+  const melhor = (a, b) => ((b.id === COMER_SORTE?.id) - (a.id === COMER_SORTE?.id))
+    || ((b.est.ab === true) - (a.est.ab === true)) || ((a.d ?? 1e9) - (b.d ?? 1e9));
+  const gs = [];
+  for (const x of D.lst.filter((y) => y.q).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const px = CM.map.project(x.q, z);
+    let g = gs.find((y) => y.px.distanceTo(px) < 28);
+    if (!g) { g = { px, xs: [] }; gs.push(g); }
+    g.xs.push(x);
+  }
+  const reabrir = CM.aberto, novos = {};
+  CM.mk = {};
+  for (const g of gs) {
+    const xs = g.xs.slice().sort(melhor), ids = xs.map((x) => x.id);
+    const k = ids.slice().sort().join(',');
+    const p = xs.length === 1 ? xs[0].q : [xs.reduce((s, x) => s + x.q[0], 0) / xs.length, xs.reduce((s, x) => s + x.q[1], 0) / xs.length];
+    const html = comMk(xs), pop = comPopup(xs, D);
+    const zi = xs.some((x) => x.id === COMER_SORTE?.id) ? 2000 : xs[0].est.ab === true ? 800 : 0;
+    let o = CM.mks[k];
+    if (o && o.p[0] === p[0] && o.p[1] === p[1]) {
+      if (o.html !== html) { o.mk.setIcon(atrIcone(html)); o.html = html; }
+      if (o.pop !== pop) { o.mk.getPopup().setContent(pop); o.pop = pop; }
+      if (o.zi !== zi) { o.mk.setZIndexOffset(zi); o.zi = zi; }
+    } else {
+      if (o) o.mk.remove();
+      const mk = L.marker(p, { icon: atrIcone(html), zIndexOffset: zi, keyboard: false }).addTo(CM.camada);
+      // (folga em cima para a legenda)
+      const pp = L.popup({ maxWidth: 260, minWidth: 210, maxHeight: 300, closeButton: false, autoPanPaddingTopLeft: [16, 56], autoPanPaddingBottomRight: [16, 16] }).setContent(pop);
+      pp._chave = ids[0];
+      mk.bindPopup(pp);
+      o = { mk, p, html, pop, zi };
+    }
+    novos[k] = o;
+    for (const id of ids) CM.mk[id] = o.mk;
+  }
+  for (const k of Object.keys(CM.mks)) if (!novos[k]) CM.mks[k].mk.remove();
+  CM.mks = novos;
+  if (reabrir != null && !Object.values(novos).some((o) => o.mk.isPopupOpen())) CM.mk[reabrir]?.openPopup();
+}
+function comerFocar(id) {
+  const q = posEnt(id);
+  if (!q || !CM.map || !CM.w.isConnected) { abrirComida(id); return; }
+  CM.map.once('moveend', () => { comerMapaDesenhar(); CM.mk[id]?.openPopup(); });
+  CM.map.setView(q, Math.max(CM.map.getZoom(), 18));
 }
 
 /* ── ECRÃ AVISOS ─────────────────────────────────────────────────────── */
@@ -3805,9 +4300,9 @@ function arrancarApp() {
   _arrancou = true;
   ordenarPlano();
   DIA = diaPorDefeito();
-  if (!/^#(dia|vivo|atr|mapa|prox|avisos|mais)/.test(location.hash)) {
+  if (!/^#(dia|vivo|atr|mapa|prox|comer|avisos|mais)/.test(location.hash)) {
     // Sem # (abrir a app do ecrã principal): o último separador que usaram
-    // entre Atrações, Mapa e Próximos (o Plano e o Ao vivo já não existem).
+    // entre Atrações, Mapa, Próximos e Comer (o Plano e o Ao vivo já não existem).
     const t = lsGet('dl_tab', 'atr');
     history.replaceState(null, '', '#' + (comGps(t) ? t : 'atr'));
   }
