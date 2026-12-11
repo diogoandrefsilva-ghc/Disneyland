@@ -454,7 +454,13 @@ ATRAÇÕES de `app.js`.
   "Big Thunder Mountain at Disneyland Paris" (a árvore está em "Disneyland
   Park (Paris)" e "Disney Adventure World"); a API dá os endereços de
   miniatura em `thumb.wikimedia.org`, mas o caminho é o mesmo em
-  `upload.wikimedia.org/wikipedia/commons/thumb/…`.
+  `upload.wikimedia.org/wikipedia/commons/thumb/…`. Em 11/12/2026 ficaram 28 com
+  foto (vistas e aprovadas; recusadas as que não mostravam a atração: um
+  candeeiro, uma porta, lonas…). Sem boa foto livre: o Frozen Ever After (as
+  da Commons são da fila em Epcot), o Mickey and the Magician, o Ratatouille,
+  o Orbitron e a maioria dos espetáculos e encontros. Numa sessão na nuvem, a
+  Commons limita muito os pedidos (429; ~1 imagem por minuto): escolher pelo
+  título e só descarregar para ver as que ficam.
 
 ## A folha da atração (desde o build 24)
 `abrirEntidade` (e `abrirComida`, no mesmo estilo): em cima a foto (ou o

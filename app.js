@@ -1944,7 +1944,7 @@ function abrirEntidade(id) {
       <button type="button" class="btn-sec" onclick="aquiCancelar()">Afinal não</button></div></div>`
     : `<div class="ent-grupo">
       <button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
-        <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? 'Fica feito à hora da sessão' : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
+        <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
       <div class="eg"><button type="button" class="eg-bt" onclick="fizemosAs('${id}')"><span class="eg-ic verde">${ic('check')}</span>
         <span class="eg-tx"><b>Já fizemos, às</b><small>Escolham a hora ao lado</small></span></button>
         <input id="ent-fiz-h" type="time" value="${a.hm}" aria-label="A que horas"></div></div>`;
