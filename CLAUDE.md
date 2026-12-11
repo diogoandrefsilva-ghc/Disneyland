@@ -278,8 +278,10 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   a pé: o GPS (o deste ecrã, `ATG`, liga sozinho se a localização já está
   autorizada, só com o separador à frente; ou o do Agora/Ao vivo/rasto de há
   <15 min), senão a entrada dos parques (`ENTRADA`) e o botão "📍 Usar onde
-  estou". Em Perto/Fila, o que está fechado (ou sem mais sessões hoje) vai
-  para o fim, fechado em "Fechadas agora"; o parque só se diz quando não é
+  estou". Em Perto/Espera, o que está fechado (ou sem mais sessões hoje) vai
+  para o fim, fechado em "Fechadas agora", e os espetáculos cuja próxima
+  sessão é daqui a mais de 1 h (`TARDE_MIN`; no mapa, violeta apagado) ficam
+  antes disso, fechados em "🎭 Mais tarde hoje", pela hora; o parque só se diz quando não é
   aquele onde estão. Cada linha: a ☆/★ (favorita, `favAlternar`), o nome com
   👧/❄️/👑 se é para ela (`elaDe`: CRIANCA, FROZEN, PRINCESAS), a pé, "fecha
   às" só quando fecha daqui a ≤90 min, a fila de costume e "✓ Já fizemos".
@@ -310,4 +312,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 17, `disneyland-v17`).
+build 18, `disneyland-v18`).

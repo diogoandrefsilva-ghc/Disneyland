@@ -677,6 +677,7 @@ input[type=time] { min-height: 44px; }
 .amk.fech { min-width: 0; width: 13px; height: 13px; padding: 0; background: #9aa3b5; box-shadow: 0 1px 3px rgba(20, 30, 70, .35); }
 .amk.show { background: var(--noite2); font-size: 12px; }
 .amk.show.ja { background: var(--rosa); }
+.amk.show.tarde { background: #a99bd3; opacity: .75; font-size: 11px; }
 .amk.fav { height: 30px; min-width: 36px; border-radius: 15px; font-size: 14px; box-shadow: 0 0 0 3px #f2b200, 0 2px 8px rgba(20, 30, 70, .45); }
 .amk.fech.fav { width: 16px; height: 16px; min-width: 0; }
 .amk.feita:not(.fav) { opacity: .7; }

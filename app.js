@@ -8,7 +8,7 @@
    ONDE ENCAIXAR (IA) · NOTIFICAÇÕES PUSH · ARRANQUE */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 17;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 18;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -1826,7 +1826,9 @@ async function adicionarEntidade(id) {
    (os minutos até se poder fazer: a fila de uma atração, o que falta para a
    próxima sessão de um espetáculo) · A–Z (por parque: a lista do que já
    fizemos). Em Perto e Espera os dois parques vão juntos e o que não está a
-   funcionar (ou já não tem sessões hoje) fica no fim, em "Fechadas agora".
+   funcionar (ou já não tem sessões hoje) fica no fim, em "Fechadas agora";
+   antes disso, fechados em "Mais tarde hoje", os espetáculos cuja próxima
+   sessão é daqui a mais de 1 h (TARDE_MIN): perto não chega, tem de ser já.
    Em cima, "★ A seguir nas favoritas" (atrProximos): as próximas sessões
    dos espetáculos favoritos e as atrações favoritas que abrem ou fecham em
    breve, por hora, com o "saiam às" a pé; e a fila agora das favoritas.
@@ -1844,6 +1846,10 @@ async function adicionarEntidade(id) {
 let ATR_V = lsGet('dl_atr_vista', 'lista');     // lista | mapa
 let ATR_O = lsGet('dl_atr_ord', 'perto');       // perto | espera | az
 let ATR_FECH = false;                           // "Fechadas agora" aberto
+let ATR_TARDE = false;                          // "Mais tarde hoje" aberto
+// Um espetáculo cuja próxima sessão é daqui a mais do que isto não é para
+// agora: em Perto e Espera vai para "Mais tarde hoje" (e no mapa fica apagado).
+const TARDE_MIN = 60;
 let ATR_PROC = false;                           // a caixa de procurar à vista
 const ENTRADA = [48.869298, 2.780358];          // entre as entradas dos dois parques
 const PARQUES_B = [[48.8622, 2.7700], [48.8758, 2.7850]];
@@ -1948,6 +1954,7 @@ function atrDados() {
     return { e, at, its, q, s, fut, w, disp,
       // 0: dá para fazer · 1: parada, ou sem horário · 2: fechada / acabou hoje
       rk: at ? (opera ? 0 : disp ? 1 : 2) : (fut.length ? 0 : disp ? 1 : 2),
+      tarde: !at && fut.length > 0 && hm2min(fut[0]) - ag > TARDE_MIN,
       ate: at ? (opera ? w ?? 0 : 1e4) : (fut.length ? hm2min(fut[0]) - ag : 1e4),
       t: at && opera ? esperaTipica(e.id, ag) : null,
       d: q ? metros(ref.p, q) : null,
@@ -2034,10 +2041,17 @@ function atrLista() {
       if (l.length) html += `<h4 class="atr-pq">${PARQUES[c].ic} ${esc(PARQUES[c].nome)} <small>${l.length} · hoje ${horarioTxt(c, D.hoje)}</small></h4>` + linhas(l);
     }
   } else {
-    const sim = D.lst.filter((x) => x.disp), nao = D.lst.filter((x) => !x.disp);
+    // Para agora: o que está a funcionar e os espetáculos com sessão na próxima
+    // hora. Depois, fechados: os espetáculos de mais tarde (pela hora) e o resto.
+    const sim = D.lst.filter((x) => x.disp && !x.tarde), nao = D.lst.filter((x) => !x.disp);
+    const tarde = D.lst.filter((x) => x.tarde).sort((a, b) => (a.ate - b.ate) || ((a.d ?? 1e9) - (b.d ?? 1e9)));
     const rot = 'Fechadas agora (ou sem mais sessões hoje)';
     if (sim.length) html += linhas(sim);
-    if (nao.length && sim.length) {
+    if (tarde.length) {
+      html += `<details class="atr-fech"${ATR_TARDE || !sim.length ? ' open' : ''} ontoggle="ATR_TARDE=this.open">`
+        + `<summary>🎭 Mais tarde hoje (daqui a mais de 1 h) · ${tarde.length}</summary>${linhas(tarde)}</details>`;
+    }
+    if (nao.length && (sim.length || tarde.length)) {
       html += `<details class="atr-fech"${ATR_FECH ? ' open' : ''} ontoggle="ATR_FECH=this.open"><summary>${rot} · ${nao.length}</summary>${linhas(nao)}</details>`;
     } else if (nao.length) html += `<h4 class="atr-pq">${rot} <small>${nao.length}</small></h4>` + linhas(nao);
   }
@@ -2228,7 +2242,7 @@ function atrMk(xs, D) {
     if (e.status === 'OPERATING') { cls += x.w != null ? ' ' + corEspera(x.w) : ' sem'; txt = x.w != null ? x.w : '–'; }
     else if (e.status === 'DOWN') { cls += ' parada'; txt = 'parada'; }
     else cls += ' fech';
-  } else if (x.fut.length) { cls += ' show' + (hm2min(x.fut[0]) - D.ag <= 30 ? ' ja' : ''); txt = h0(x.fut[0]); }
+  } else if (x.fut.length) { cls += ' show' + (hm2min(x.fut[0]) - D.ag <= 30 ? ' ja' : x.tarde ? ' tarde' : ''); txt = h0(x.fut[0]); }
   else if (x.disp) { cls += ' show'; txt = '🎭'; }
   else cls += ' fech';
   const fav = xs.some((y) => y.fav);
@@ -2287,7 +2301,7 @@ function atrMapaDesenhar(D) {
     const k = ids.slice().sort().join(',');
     const p = xs.length === 1 ? xs[0].q : [xs.reduce((s, x) => s + x.q[0], 0) / xs.length, xs.reduce((s, x) => s + x.q[1], 0) / xs.length];
     const html = atrMk(xs, D), pop = atrPopup(xs, D);
-    const zi = (xs.some((x) => x.fav) ? 800 : xs.some((x) => x.ela) ? 200 : 0) + (xs[0].disp ? 400 : 0);
+    const zi = (xs.some((x) => x.fav) ? 800 : xs.some((x) => x.ela) ? 200 : 0) + (xs[0].disp && !xs[0].tarde ? 400 : 0);
     let o = AM.mks[k];
     if (o && o.p[0] === p[0] && o.p[1] === p[1]) {
       if (o.html !== html) { o.mk.setIcon(atrIcone(html)); o.html = html; }
