@@ -307,6 +307,32 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .nao-txt { color: #a12a39; font-weight: 600; }
 .lv-tx small.nao { color: #a12a39; font-weight: 600; }
 .btn-fizemos { width: 100%; margin: 4px 0 8px; }
+/* Atrações: ordem e vista, de onde se conta, e o que fica no fim */
+.atr-ctl { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -2px 0 10px; }
+.atr-ref { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; font-size: 13px; color: var(--mu); margin: -2px 0 8px; }
+.atr-ref b { color: var(--tinta); font-weight: 700; }
+.atr-ref small { font-size: 12px; }
+.atr-at { flex: none; white-space: nowrap; }
+.btn-geo { flex: none; border: 0; border-radius: 999px; background: #2f7cf6; color: #fff; font-weight: 700; font-size: 13px; padding: 7px 12px;
+  box-shadow: 0 2px 8px rgba(47, 124, 246, .3); }
+.btn-geo:active { background: #2466d1; }
+.lv-tx small.dist.forte { color: var(--tinta); font-weight: 700; }
+.atr-chips .chip { padding: 7px 12px; font-size: 13px; }
+.atr-fech { margin-top: 12px; }
+.atr-fech > summary { list-style: none; cursor: pointer; font-size: 14px; font-weight: 700; color: var(--mu); padding: 8px 4px; }
+.atr-fech > summary::-webkit-details-marker { display: none; }
+.atr-fech > summary::after { content: '  ›'; }
+.atr-fech[open] > summary::after { content: '  ⌄'; }
+.atr-fech[open] > summary { margin-bottom: 4px; }
+#atr-lista .atr-resumo { margin-top: 16px; }
+/* A próxima sessão de um espetáculo (à direita, como a fila nas atrações) */
+.sess { min-width: 58px; text-align: center; display: flex; flex-direction: column; line-height: 1.05; flex: none; }
+.sess b { font-size: 17px; font-weight: 800; color: var(--noite2); }
+.sess small { font-size: 10px; font-weight: 600; color: var(--mu); margin-top: 2px; }
+.sess.ja b, .sess.ja small { color: var(--rosa); }
+.ent-ir { display: flex; gap: 8px; margin-top: 8px; }
+.ent-ir > * { flex: 1; margin: 0; text-align: center; padding: 11px 10px; }
+.ent-ir .btn-gmaps { flex: 1.7; }
 .vivo-ref { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--mu); margin: -2px 0 10px; }
 .vivo-ref b { color: var(--tinta); font-weight: 700; }
 .vivo-ref small { font-size: 12px; }
@@ -598,6 +624,44 @@ input[type=time] { min-height: 44px; }
 .mk.ag.prox { min-width: 38px; height: 38px; border-radius: 19px; font-size: 17px; }
 .mk.ag.atual { background: var(--ouro); color: var(--noite); }
 .mk.ag.hotel { background: #fff; font-size: 18px; }
+
+/* ── Mapa das Atrações: a fila (ou a próxima sessão) no marcador ── */
+.atr-mapa { height: min(56vh, 520px); min-height: 300px; }
+.amk {
+  position: absolute; transform: translate(-50%, -50%); min-width: 30px; height: 26px; padding: 0 7px;
+  border-radius: 13px; background: var(--verde); color: #fff; border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(20, 30, 70, .4); display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 13px; line-height: 1; white-space: nowrap;
+}
+.amk.media { background: var(--laranja); }
+.amk.longa { background: var(--vermelho); }
+.amk.sem { background: #5f7bbf; }
+.amk.parada { background: #fff; color: #9a5310; border-color: #e9a35b; font-size: 10px; }
+.amk.fech { min-width: 0; width: 13px; height: 13px; padding: 0; background: #9aa3b5; box-shadow: 0 1px 3px rgba(20, 30, 70, .35); }
+.amk.show { background: var(--noite2); font-size: 12px; }
+.amk.show.ja { background: var(--rosa); }
+.amk.plano { box-shadow: 0 0 0 3px var(--ouro), 0 2px 6px rgba(20, 30, 70, .4); }
+.amk i { position: absolute; font-style: normal; }
+.amk .f { top: -10px; right: -11px; font-size: 13px; }
+.amk .ok { bottom: -7px; right: -7px; width: 15px; height: 15px; border-radius: 50%; background: #1f9d61; color: #fff;
+  border: 1.5px solid #fff; font-size: 9px; display: grid; place-items: center; }
+.amk .n { top: -8px; left: -9px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; background: var(--noite); color: #fff;
+  border: 1.5px solid #fff; font-size: 10px; display: grid; place-items: center; }
+.amk .nm { display: none; position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); width: max-content; max-width: 110px;
+  white-space: normal; text-align: center; font-size: 10.5px; font-weight: 700; color: var(--tinta); line-height: 1.15; pointer-events: none;
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
+.nomes .amk .nm { display: block; }
+.nomes .amk.fech .nm { color: var(--mu); font-weight: 600; }
+.ap-it { display: block; padding: 7px 0; cursor: pointer; }
+.ap-it + .ap-it { border-top: 1px solid var(--linha); }
+.ap-it b { color: var(--tinta); }
+.ap-it small { display: block; color: var(--mu); font-size: 12px; margin-top: 1px; }
+.ap-it small b { color: var(--tinta); }
+.ap-it .ap-m { color: #3d4a8a; font-weight: 600; }
+.ap-it b.c-curta { color: var(--verde); }
+.ap-it b.c-media { color: var(--laranja); }
+.ap-it b.c-longa { color: var(--vermelho); }
+.ap-it b.c-parada { color: #9a5310; }
 .ag-sec { margin: 6px 2px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--mu); }
 .ag-metro { position: relative; margin-bottom: 12px; }
 .ag-metro::before { content: ""; position: absolute; left: 65px; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: #cdd6ea; }

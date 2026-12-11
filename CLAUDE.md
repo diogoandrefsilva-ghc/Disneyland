@@ -257,11 +257,31 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   em 30 min; `esperaTipica`): no Plano, à hora do item; no Ao vivo, agora,
   a dizer se está abaixo/acima do costume; na folha, quando há menos e mais
   fila (`esperaResumo`). A api.themeparks.wiki não tem previsões para Paris.
-- O separador **Atrações** (`renderAtracoes`/`atrLista`) lista as atrações
-  (ou espetáculos) dos dois parques, com 📅 o que está no plano e ✓ o que já
-  fizemos e quando (`feito_em`), filtros, pesquisa e o resumo "do plano: X
-  de Y feitas". Na folha da atração, durante a viagem, "✓ Fizemos agora"
-  (`fizemosAgora`): marca o item de hoje ou junta-o já feito à hora atual.
+- O separador **Atrações** (secção ECRÃ ATRAÇÕES) é o de andar pelo parque
+  (desde o build 15): as atrações (ou espetáculos) dos DOIS parques, em
+  ☰ Lista ou 🗺️ Mapa (`dl_atr_vista`), por 🚶 Perto / ⏱ Fila (espetáculos:
+  🕒 Hora, a próxima sessão) / A–Z (por parque) (`dl_atr_ord`). `atrDados`
+  junta tudo (filtrado e ordenado); `atrRef` diz de onde se contam os minutos
+  a pé: o GPS (o deste ecrã, `ATG`, liga sozinho se a localização já está
+  autorizada, só com o separador à frente; ou o do Agora/Ao vivo/rasto de há
+  <15 min), senão a entrada dos parques (`ENTRADA`) e o botão "📍 Usar onde
+  estou". Em Perto/Fila, o que está fechado (ou sem mais sessões hoje) vai
+  para o fim, fechado em "Fechadas agora"; o parque só se diz quando não é
+  aquele onde estão. Cada linha: a pé, "fecha às" só quando fecha daqui a
+  ≤90 min, a fila de costume, 📅/✓/✗ do plano. 🔎 abre a pesquisa.
+  O **mapa** (`AM`, uma instância só, como o do plano): cada atração é a fila
+  em minutos (verde/laranja/vermelho; "parada"; ponto cinzento = fechada),
+  cada espetáculo a hora da próxima sessão (rosa: ≤30 min); anel dourado =
+  no plano, ✓ = feita; nomes a partir do zoom 18; os que se tapam (<32 px)
+  juntam-se com o número e o balão lista-os. Só se mexe no marcador que
+  mudou (um balão aberto não salta). Tocar numa linha com o mapa aberto
+  leva o mapa lá (`atrFocar`); na folha da atração (de qualquer ecrã),
+  "🗺️ No mapa" (`atrVerNoMapa`) abre este mapa nela.
+  Em baixo, o resumo "do plano: X de Y feitas". Na folha da atração, durante
+  a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca o item de hoje ou
+  junta-o já feito à hora atual.
+- A app volta a abrir no último separador entre Plano, Ao vivo e Atrações
+  (`dl_tab`), quando abre sem `#`.
 
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no
@@ -270,4 +290,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 14, `disneyland-v14`).
+build 15, `disneyland-v15`).
