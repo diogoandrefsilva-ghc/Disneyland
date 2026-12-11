@@ -15,13 +15,21 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 
 ## Estrutura
 - `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
-  `page-sem-acesso`), e a app com 5 separadores (`s-dia` Plano, `s-vivo` Ao
-  vivo, `s-atr` Atrações, `s-avisos` Avisos, `s-mais` Mais) e a folha
-  `#folha` (ver e editar um item, "não fizemos", ver atração).
+  `page-sem-acesso`), e a app com 5 separadores (`s-atr` Atrações, `s-mapa`
+  Mapa, `s-prox` Próximos, `s-avisos` Avisos, `s-mais` Mais) e a folha
+  `#folha` (ver atração; ver e editar um item do plano, já sem uso).
+- **Desde o build 21 a app é mais simples**: o Plano (Agora/Agenda/Mapa), o Ao
+  vivo e o botão ✨ IA saíram da navegação, a pedido ("o plano não
+  interessa"). O código deles continua em `app.js` (e a tabela `plano`
+  continua a ser onde se grava o "✓ já fizemos"), mas não se mostra; os
+  endereços antigos dos push (`#dia-…`) abrem os Avisos e `#vivo` as Atrações.
+  As secções abaixo sobre o Plano, o Agora, o Ao vivo e a IA descrevem esse
+  código adormecido.
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
-  AGORA (o percurso) · POR ONDE PASSARAM (o rasto) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  AGORA (o percurso) · POR ONDE PASSARAM (o rasto) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES
+  (com o mapa do separador 🗺️) · ECRÃ PRÓXIMOS · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
@@ -254,6 +262,37 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   que horas abre/fecha hoje. Espetáculos: a próxima sessão ("daqui a N min")
   e as seguintes. Ordem: espera/próximos ou "Perto" (`dl_vivo_ord`).
 
+## Os separadores (desde o build 21)
+- **🎠 Atrações** (o de arranque): a lista, como está descrita em "Esperas e
+  atrações" abaixo, mas só em lista (sem ☰/🗺️) e sem o cartão "★ A seguir
+  nas favoritas" (o papel dele é agora o dos Próximos).
+- **🗺️ Mapa** (`renderMapa`, na secção ECRÃ ATRAÇÕES, "o mapa"): só o mapa, a
+  ecrã inteiro (`mapaAltura`: o que sobra entre o cabeçalho e a barra; com
+  `body.em-mapa` a página não rola). `atrDados({ mapa: true })`: tudo, sem os
+  filtros da lista, menos as **de adultos** (`deAdultos`: a altura mínima é
+  maior do que ela mede, ou ≥ 1 m (`ALTURA_ADULTOS`) se não disseram), a não
+  ser favoritas, feitas ou a aberta pelo "🗺️ No mapa" (`AM.ver`). Anel
+  **dourado** = favorita por fazer; anel **verde** = já fizemos (com a ★ se
+  era favorita); as outras são um **ponto cinzento** discreto (`.amk.disc`;
+  só o nome de perto). Os de cor juntam-se entre si (<32 px) e os cinzentos
+  entre si (<14 px). Legenda por cima do mapa.
+- **⏰ Próximos** (`renderProximos`, secção ECRÃ PRÓXIMOS): só o que tem hora
+  marcada (espetáculos, desfiles, encontros: os SHOW, sem os "Reserved…", e
+  atrações só se o `/live` lhes der sessões), dos dois parques, pela ordem da
+  próxima sessão (uma que começou há ≤5 min ainda conta), em blocos por hora.
+  Cada linha: a hora, quanto falta, o parque se não é aquele onde estão, os
+  minutos e metros a pé desde onde estão (`atrRef`) com "saiam às HH:MM" (5
+  min de folga, nos 45 min antes) / "🏃 saiam já" / "já não chegam a tempo",
+  e as sessões seguintes. Filtros Todos · ★ Favoritas · 👧 Para ela. Hoje
+  acabado, os de amanhã (do `/schedule` de cada espetáculo: `carregarHoras`
+  busca agora também os SHOW).
+- **Avisos** sem os botões "✨ Rever o plano com a IA" e "📅 Acertar no
+  plano"; **Mais** sem o cartão da IA. A folha da atração sem "Adicionar ao
+  plano"/"Onde encaixar" (fica o ✓ Já fizemos, o ▶ a fazer agora, ir a pé e
+  🗺️ No mapa, que abre o separador Mapa nela).
+- A vigia (servidor) não mudou: continua a ver os itens do plano (lembretes,
+  "acertar"…).
+
 ## Esperas e atrações
 - A espera **agora** vem do `/live` (Ao vivo, Atrações e, no próprio dia, o
   Plano: "🟢 25 min de fila agora"). A **habitual** ("⏱ ~35 min de fila") é a
@@ -326,7 +365,7 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   ☆ Favorita e, durante a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca
   o item de hoje ainda não marcado (também o que só passou da hora) ou
   junta-o já feito à hora atual.
-- A app volta a abrir no último separador entre Plano, Ao vivo e Atrações
+- A app volta a abrir no último separador entre Atrações, Mapa e Próximos
   (`dl_tab`), quando abre sem `#`.
 
 ## Notificações
@@ -336,4 +375,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 20, `disneyland-v20`).
+build 21, `disneyland-v21`).

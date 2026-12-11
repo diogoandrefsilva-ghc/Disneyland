@@ -368,6 +368,8 @@ main { padding: 12px 12px calc(84px + var(--baixo)); max-width: 640px; margin: 0
 .aq-x { flex: none; border: 0; background: none; color: var(--mu); font-size: 18px; padding: 6px 2px 6px 4px; }
 /* Atrações: ordem e vista, de onde se conta, e o que fica no fim */
 .atr-ctl { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -2px 0 10px; }
+.atr-ctl .seg.mini { flex: 1; }
+.atr-ctl .seg.mini button { flex: 1; }
 .atr-ref { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; font-size: 13px; color: var(--mu); margin: -2px 0 8px; }
 .atr-ref b { color: var(--tinta); font-weight: 700; }
 .atr-ref small { font-size: 12px; }
@@ -705,9 +707,13 @@ input[type=time] { min-height: 44px; }
 .amk.show { background: var(--noite2); font-size: 12px; }
 .amk.show.ja { background: var(--rosa); }
 .amk.show.tarde { background: #a99bd3; opacity: .75; font-size: 11px; }
-.amk.fav { height: 30px; min-width: 36px; border-radius: 15px; font-size: 14px; box-shadow: 0 0 0 3px #f2b200, 0 2px 8px rgba(20, 30, 70, .45); }
-.amk.fech.fav { width: 16px; height: 16px; min-width: 0; }
-.amk.feita:not(.fav) { opacity: .7; }
+/* O separador Mapa: anel dourado = favorita; anel verde = já fizemos; o resto
+   é um ponto cinzento discreto (disc). */
+.amk.fav, .amk.feita { height: 30px; min-width: 36px; border-radius: 15px; font-size: 14px; box-shadow: 0 0 0 3px #f2b200, 0 2px 8px rgba(20, 30, 70, .45); }
+.amk.feita { box-shadow: 0 0 0 3px #1f9d61, 0 2px 8px rgba(20, 30, 70, .45); }
+.amk.fech.fav, .amk.fech.feita { width: 16px; height: 16px; min-width: 0; }
+.amk.disc { min-width: 0; width: 11px; height: 11px; padding: 0; background: #9aa3b5; border: 1.5px solid #fff; box-shadow: none; opacity: .6; }
+.nomes .amk.disc .nm { color: #8a93a8; font-weight: 600; font-size: 9.5px; }
 .amk.aqui { opacity: 1; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #2f6fed, 0 2px 8px rgba(20, 30, 70, .45); }
 .amk i { position: absolute; font-style: normal; }
 .amk .f { top: -10px; right: -11px; font-size: 13px; }
@@ -729,6 +735,19 @@ input[type=time] { min-height: 44px; }
 .ap-fiz { border: 0; border-radius: 999px; background: #e4f5ec; color: #136b45; font-weight: 700; font-size: 12px; padding: 5px 10px; }
 .ap-fiz + .ap-fiz { margin-left: 6px; }
 .ap-fiz.ap-aq { background: #e6eeff; color: #2f5bb7; }
+/* O Mapa a ecrã inteiro: a altura vem de mapaAltura() (o que sobra entre o
+   cabeçalho e a barra de baixo). */
+body.em-mapa main { padding-bottom: 0; }
+.mapa-cheio { position: relative; height: 70vh; }
+.mapa-cheio .mapa-w { height: 100%; }
+.mapa-cheio .mapa.atr-mapa { height: 100%; min-height: 0; }
+.mapa-leg { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 1000; display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 12px;
+  width: max-content; max-width: calc(100% - 20px); margin: 0 auto; padding: 5px 12px; border-radius: 999px;
+  background: rgba(255, 255, 255, .92); box-shadow: 0 1px 6px rgba(20, 30, 70, .18); font-size: 12px; font-weight: 600; color: var(--tinta); pointer-events: none; }
+.mapa-leg i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: #fff; }
+.mapa-leg .lg-fav { box-shadow: inset 0 0 0 3px #f2b200; }
+.mapa-leg .lg-feita { box-shadow: inset 0 0 0 3px #1f9d61; }
+.mapa-leg .lg-disc { width: 9px; height: 9px; background: #9aa3b5; opacity: .7; vertical-align: 0; }
 .atr-legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: -4px 0 12px; font-size: 12px; color: var(--mu); }
 .lg-st { color: #f2b200; font-size: 15px; }
 .lg-w, .lg-sh { display: inline-block; font-style: normal; font-weight: 800; font-size: 10px; color: #fff; border-radius: 8px; padding: 1px 5px; background: var(--verde); }
@@ -793,3 +812,18 @@ details.passados[open] > summary::after { content: " ▴"; }
 .ag-perg .ag-et { color: #234a99; margin: 0; }
 .ag-perg p { margin: 4px 0 0; font-size: 15px; line-height: 1.4; }
 .ag-perg .ag-bts .btn-pri, .ag-perg .ag-bts .btn-sec { flex: 1 1 auto; padding: 10px 12px; font-size: 14px; }
+
+/* ── Próximos: o que tem hora marcada, por hora ── */
+.prox-h { margin: 14px 4px 6px; font-size: 13px; color: var(--mu); font-weight: 800; letter-spacing: .3px; }
+.prox-h:first-child { margin-top: 4px; }
+.prox-bloco { padding: 4px 14px; }
+.px.pr { padding: 10px 0; }
+.px.pr + .px.pr { border-top: 1px solid var(--linha); }
+.px.pr .px-h { width: 50px; font-size: 17px; padding-top: 1px; }
+.px.pr.ja .px-h { color: var(--rosa); }
+.px.pr .px-tx b { font-size: 15px; }
+.pr-st { font-style: normal; color: #f2b200; }
+.px.pr .pr-ape { color: var(--tinta); }
+.px.pr .pr-dep { color: var(--mu); font-size: 11.5px; }
+.prox-fim { display: flex; flex-direction: column; gap: 2px; background: #fffaf0; border: 1px solid #f3e3b5; }
+.prox-fim small { color: var(--mu); }
