@@ -32,10 +32,14 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
   (com o mapa do separador 🗺️) · ECRÃ PRÓXIMOS · ECRÃ COMER · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
+- `descricoes.js` — a descrição de cada atração e espetáculo (`DESC`, pelo id
+  da api.themeparks.wiki), as terras (`TERRAS`) e as etiquetas (`GENEROS`);
+  carrega antes de `app.js`. Ver "Fotos e descrições".
 - `style.css` — todo o CSS (paleta noite/violeta/dourado, `--noite`, `--ouro`…).
 - `sw.js` — service worker: rede primeiro para html/js/css, cache para o
   resto (e para `vendor/`); os mosaicos do mapa numa cache à parte
-  (`disneyland-mapa`, até 800); recebe os push e abre a app no sítio do aviso.
+  (`disneyland-mapa`, até 800) e as fotos das atrações noutra
+  (`disneyland-fotos`, até 400); recebe os push e abre a app no sítio do aviso.
 - `vendor/leaflet/` — Leaflet 1.9.4 (BSD-2), copiado tal e qual; só se
   carrega quando se abre um mapa.
 - `db/disney.sql` — schema, funções, RLS (idempotente).
@@ -422,6 +426,29 @@ que comer".
 - A app volta a abrir no último separador entre Atrações, Mapa, Próximos e Comer
   (`dl_tab`), quando abre sem `#`.
 
+## Fotos e descrições (desde o build 23)
+A api.themeparks.wiki não tem fotos nem descrições ("à maneira da app da
+Disney", foi o pedido). Secção "a foto e a descrição de cada uma" em ECRÃ
+ATRAÇÕES de `app.js`.
+- **Descrições**: texto nosso (não copiado da Disney), em `descricoes.js`: `t`
+  a terra (Fantasyland…; a cor do desenho), `e` o emoji, `g` as etiquetas
+  (❤️ Imperdível, 🧸 Para os mais pequenos…), `m` quanto dura (aprox.), `d` o
+  texto, `b` "💡 bom saber" (o que interessa com uma de 3 anos), `q` o que se
+  procura na Commons. Escrito de memória: os pormenores confirmam-se lá. As
+  "Reserved viewing area: X" usam a do espetáculo X (`infoDe`). Na folha da
+  atração, por baixo do nome (`descHtml`).
+- **Fotos**: fotos livres da **Wikimedia Commons** (não as da Disney, que têm
+  direitos), procuradas pela app no telemóvel (`fotoBuscar`: a API da Commons
+  com `generator=search`, os `q` por ordem até um dar resultados, no fim o nome
+  + "Disneyland Paris"; só JPEG, deitadas primeiro, sem mapas/logótipos/obras,
+  `FOTO_FORA`). Até 6 por atração, guardadas 3 semanas em `dl_fotos`. Ninguém
+  as escolheu à mão: o 🔄 no cabeçalho da folha passa à seguinte e, depois da
+  última, a nenhuma (fica o desenho: o emoji sobre a cor da terra), só nesse
+  telemóvel (`dl_fotos_esc`). O crédito (autor · licença) leva à página da foto.
+  A lista mostra a miniatura (`fotoMini`, 250 px) e pede as que faltam aos
+  poucos (`fotoPedir`, 2 de cada vez); a folha mostra a grande (`fotoHero`,
+  960 px). As imagens ficam na cache `disneyland-fotos` do SW (até 400).
+
 ## Notificações
 Web Push como na Garrafeira/SplitBill. No iPhone só funciona com a app no
 ecrã principal (Partilhar › Adicionar ao ecrã principal).
@@ -429,4 +456,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 22, `disneyland-v22`).
+build 23, `disneyland-v23`).
