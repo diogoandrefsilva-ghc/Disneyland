@@ -866,6 +866,52 @@ details.passados[open] > summary::after { content: " ▴"; }
 .ent-marc { margin: 8px 0; padding: 9px 12px; border-radius: 12px; background: #f4f0ff; color: var(--noite2); font-size: 14px; cursor: pointer; }
 .btn-marc { width: 100%; background: #f4f0ff; color: var(--noite2); }
 
+/* ── 🎯 Objetivos do dia (em cima nas Atrações) ── */
+.obj { padding: 12px 14px; background: linear-gradient(135deg, #fff0f5, #fff); border: 1px solid #f3cddc; }
+.obj > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.obj > summary::-webkit-details-marker { display: none; }
+.obj > summary > b { flex: none; font-size: 15px; color: #9c2a5a; }
+.obj > summary::after { content: '›'; flex: none; margin-left: auto; color: var(--mu); font-weight: 700; }
+.obj[open] > summary::after { content: '⌄'; }
+.ob-n { flex: none; font-size: 12px; font-weight: 800; color: #136b45; background: #e4f5ec; border-radius: 999px; padding: 1px 7px; }
+.ob-n.zero { color: var(--mu); background: #f1f3f8; }
+.ob-prox { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--tinta); }
+.obj[open] .ob-prox { display: none; }
+.seg.mini.ob-dias { display: flex; margin: 10px 0 4px; }
+.seg.mini.ob-dias button { flex: 1; }
+.seg.mini.ob-dias button small { font-size: 10px; font-weight: 800; color: #9c2a5a; }
+.px.ob { align-items: center; padding: 8px 0; }
+.px.ob + .px.ob { border-top: 1px solid #f6dfe8; }
+.px.ob .px-h { width: 44px; font-size: 16px; color: #9c2a5a; }
+.px.ob.ja .px-h { color: var(--rosa); }
+.px.ob.feito .px-tx b { color: var(--mu); }
+.ob-ck { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #dca7bd; background: #fff; color: #fff; padding: 0;
+  font-weight: 800; font-size: 16px; display: grid; place-items: center; }
+.ob-ck.on { background: #1f9d61; border-color: #1f9d61; }
+.ob-ed { flex: none; border: 0; background: none; font-size: 15px; padding: 6px 2px 6px 6px; opacity: .55; }
+.ob-h { margin: 10px 0 0; font-size: 11px; font-weight: 800; color: var(--mu); text-transform: uppercase; letter-spacing: .5px; }
+.ob-dica { margin: 8px 0 0; font-size: 13px; color: var(--mu); }
+.ob-tudo { color: #136b45; font-weight: 700; }
+.ob-bts { display: flex; justify-content: flex-end; margin-top: 8px; }
+.ob-mais { padding: 7px 12px; font-size: 13px; border-radius: 999px; }
+.ob-atras { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 8px 0 2px; padding: 9px 11px;
+  border-radius: 12px; background: #fff7e6; font-size: 13px; color: #7a5c12; }
+.ob-atras-bts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.ob-atras .btn-sec { padding: 6px 11px; font-size: 13px; border-radius: 999px; background: #fff; }
+.lv-tx small.ob, .px.pr .pr-ob { color: #9c2a5a; font-weight: 700; }
+.ent-obj { margin: 8px 0; padding: 9px 12px; border-radius: 12px; background: #fff0f5; color: #9c2a5a; font-size: 14px; cursor: pointer; }
+.btn-obj { width: 100%; background: #fff0f5; color: #9c2a5a; }
+.amk .ob { bottom: -10px; right: -11px; font-size: 14px; }
+.ap-ob { display: block; color: #9c2a5a; font-weight: 700; }
+/* a folha */
+.ob-f-nome { margin: 0 0 4px; }
+.ob-f-nome b { display: block; font-size: 17px; }
+.ob-f-nome small { display: block; font-size: 13px; color: var(--mu); margin-top: 2px; }
+.ob-f-hora { display: flex; gap: 8px; align-items: stretch; }
+.ob-f-hora input { flex: 1; min-width: 0; margin: 0; }
+.ob-f-hora .btn-sec { flex: none; width: auto; margin: 0; padding: 10px 14px; }
+.ob-f-info .ob-sess { margin-top: 2px; }
+
 /* ── 🍽️ Comer ── */
 .lv.com { align-items: flex-start; }
 .com-ic { flex: none; width: 34px; height: 34px; border-radius: 11px; background: #fff6e6; display: grid; place-items: center; font-size: 20px; margin-top: 1px; }

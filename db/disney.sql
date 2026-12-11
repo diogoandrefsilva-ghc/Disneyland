@@ -129,6 +129,11 @@ ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS feito_em timestamptz;
 -- hora, sem gravar); este é o "afinal não" — fica riscado, com a nota do
 -- porquê, até se voltar a encaixar (ao mudar de hora volta a false).
 ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS nao_feito boolean NOT NULL DEFAULT false;
+-- 🎯 Objetivo do dia (desde o build 24): uma atração ou espetáculo que querem
+-- fazer nesse dia, com hora ou sem (`hora` nula). Fica feito quando essa
+-- atração fica marcada nesse dia (este item ou outro dela).
+ALTER TABLE disney.plano ADD COLUMN IF NOT EXISTS objetivo boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS plano_objetivo_idx ON disney.plano (dia) WHERE objetivo;
 
 CREATE OR REPLACE FUNCTION disney.plano_carimbo()
   RETURNS trigger LANGUAGE plpgsql

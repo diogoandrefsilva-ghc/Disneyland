@@ -29,7 +29,7 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
   pelo título): CONFIG · UTILITÁRIOS · SESSÃO SUPABASE · AUTH · DADOS ·
   AO VIVO · METEOROLOGIA · NAVEGAÇÃO · ECRÃ DO PLANO · MAPA DO PLANO ·
   AGORA (o percurso) · POR ONDE PASSARAM (o rasto) · ECRÃ AO VIVO · ECRÃ ATRAÇÕES
-  (com o mapa do separador 🗺️) · ECRÃ PRÓXIMOS · ECRÃ COMER · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
+  (com o mapa do separador 🗺️) · OBJETIVOS DO DIA · ECRÃ PRÓXIMOS · ECRÃ COMER · ECRÃ AVISOS · ECRÃ MAIS · FOLHA DO ITEM
   (ver · editar · não fizemos) · ASSISTENTE IA · ONDE ENCAIXAR (IA) ·
   NOTIFICAÇÕES PUSH · ARRANQUE.
 - `descricoes.js` — a descrição de cada atração e espetáculo (`DESC`, pelo id
@@ -68,7 +68,8 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
   `lembrar_min` (lembrete push X min antes), `feito` e `feito_em` (quando
   se marcou À MÃO; nulo ao desmarcar), `nao_feito` ("não fizemos").
   `lat`/`lng`: o sítio no mapa quando escolhido à mão (senão vem da
-  atração ligada).
+  atração ligada). `objetivo`: é um 🎯 objetivo do dia (ver "Objetivos do
+  dia"; desde o build 24).
 - **Feito pela hora** (não se grava): `estadoDe(it)` em DADOS dá `nao` (disseram
   "não fizemos") › `feito` (marcado à mão) › `passou` / `agora` / `futuro`
   (pela hora de Paris; o fim é o `fim`, senão o início do item seguinte, até
@@ -314,6 +315,35 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   a partir de N+2 min antes; com o cron de 5 em 5 min chega entre N+2 e N−3
   min antes (pedido "5 min antes": entre 7 e 2 min antes).
 
+## 🎯 Objetivos do dia (desde o build 24)
+Pedido depois de o plano ter saído: "objetivos do dia", com hora ou sem. Secção
+OBJETIVOS DO DIA de `app.js`.
+- São itens de `disney.plano` com `objetivo = true` (tipo `atracao`/
+  `espetaculo`, `entidade_id`; `hora` nula = "quando der"), **um por atração e
+  dia** (guardar o mesmo outra vez muda o que lá está). Os itens do plano
+  antigo continuam na tabela mas não contam.
+- Põem-se na folha da atração/espetáculo ("🎯 Objetivo do dia"; as que já são
+  aparecem lá como "🎯 Objetivo: hoje às HH:MM ✏️") ou no "＋ Objetivo" do
+  cartão (o nome pela lista, como nas marcações). A folha (`abrirObjetivo`): o
+  dia (hoje e os que faltam), a hora (opcional, "Sem hora"); num espetáculo,
+  as sessões desse dia num toque; numa atração, o horário desse dia.
+- **Feito** (`objFeitoIt`) = essa atração ficou marcada nesse dia (`feitaMao`
+  de qualquer item dela nesse dia: o "✓ Já fizemos", o "Fizemos" do mapa, o "a
+  fazer agora" que acabou). O `fizemosAgora` prefere o item do objetivo. O ○
+  do cartão marca agora (só hoje); o ✓ desmarca todos os dessa atração nesse
+  dia. "Tirar" um já feito só lhe tira o `objetivo` (fica o registo).
+- **O cartão** (`objCartaoHtml`, em cima das Atrações, fora da pesquisa; aberto
+  ou fechado em `dl_obj_aberto`, fechado mostra o próximo): o dia à vista
+  (hoje; os outros que faltam num toque, com quantos têm), primeiro os com
+  hora (pela hora: quanto falta, a fila ou "⚠️ não há sessão a essa hora", a
+  pé e "saiam às", como nos Próximos), depois "Quando der" (do mais perto), no
+  fim "✓ Feitos". Os que ficaram por fazer em dias que passaram (`objAtras`):
+  "➡ Passar para hoje" (sem hora) ou "Esquecer" (apaga).
+- Os de hoje por fazer (`objHoje`): "🎯 Objetivo de hoje" na linha das
+  Atrações e no balão do mapa; no mapa, anel dourado com 🎯 (aparecem mesmo os
+  de adultos); nos Próximos, 🎯 no nome. A vigia não os vê (não são
+  marcações: sem push).
+
 ## 🍽️ Comer (desde o build 22)
 Só comida e bebida (secção ECRÃ COMER de `app.js`), em ☰ Lista ou 🗺️ Mapa
 (`dl_comer_v`), pedido por quem "tem uma dificuldade gigante em selecionar o
@@ -456,4 +486,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 23, `disneyland-v23`).
+build 24, `disneyland-v24`).
