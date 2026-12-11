@@ -1770,6 +1770,7 @@ function abrirEntidade(id) {
   const s = proxSessoes(e, hoje), sAm = DIAS.includes(amanha) ? proxSessoes(e, amanha) : [];
   const w = e.queue?.STANDBY?.waitTime;
   const feitas = PLANO.filter((i) => i.entidade_id === id && feitaMao(i));
+  const marcs = marcacoesProx().filter((i) => i.entidade_id === id);
   const hh = HORAS.m[id]?.[hoje], q = posEnt(id), r = atrRef(), ref = r.gps ? r : refVivo(e.parque);
   const tip = e.entityType === 'ATTRACTION' && e.status === 'OPERATING' ? esperaTipica(id, agoraEm(TZ).min) : null;
   const pa = e.queue?.PAID_RETURN_TIME;
@@ -1790,6 +1791,7 @@ function abrirEntidade(id) {
     ${e.entityType === 'ATTRACTION' && esperaResumo(id) ? `<p class="mu">⏱ ${esperaResumo(id)} <small>(${espDiasTxt()})</small></p>` : ''}
     ${CRIANCA[id] ? `<p class="mu">Nota: ${esc(CRIANCA[id])}</p>` : ''}
     ${feitas.length ? `<p class="ok-txt">✓ Já fizemos: ${feitas.map((i) => feitoTxt(i, '')).join(', ')}</p>` : ''}
+    ${marcs.map((i) => `<p class="ent-marc" onclick="abrirMarcacao(${i.id})">🔔 Marcação: <b>${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> · ${lembrarTxt(i.lembrar_min).slice(3)} ✏️</p>`).join('')}
     ${!viagem ? '' : aq && aq.id === id
     ? `<p class="ent-aq">▶ A fazer agora · desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})<br><small>${aquiFimHtml(aq)}</small></p>
       <div class="ent-fiz"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
@@ -1797,6 +1799,7 @@ function abrirEntidade(id) {
     : `<div class="ent-fiz"><button type="button" class="btn-sec btn-aqui" onclick="aquiComecar('${id}')">▶ Estamos a fazer agora</button></div>
       <div class="ent-fiz"><button type="button" class="btn-sec btn-fizemos" onclick="fizemosAs('${id}')">✓ Já fizemos, às</button>
       <input id="ent-fiz-h" type="time" value="${agoraEm(TZ).hm}" aria-label="A que horas"></div>`}
+    ${viagem ? `<div class="ent-fiz"><button type="button" class="btn-sec btn-marc" onclick="abrirMarcacao(null, '${id}')">🔔 Temos marcação a uma hora</button></div>` : ''}
     <div class="botoes"><button type="button" class="btn-sec" onclick="fecharFolha()">Fechar</button></div>`);
 }
 // Fizemos agora (ou a uma hora de hoje, `desde`, em ms): marca o item de hoje
@@ -2593,7 +2596,10 @@ function atrOndeEstou() {
    que começou há ≤ PROX_JA min ainda conta). Com os minutos a pé desde onde
    estão (atrRef: o GPS, o último sítio, ou a entrada) e a hora de sair (com 5
    min de folga). As sessões de hoje vêm do /live; se faltarem, e para amanhã,
-   do /schedule de cada um (HORAS). Hoje acabado, mostra os de amanhã. */
+   do /schedule de cada um (HORAS). Hoje acabado, mostra os de amanhã.
+   Em cima, as 🔔 MARCAÇÕES: a hora que a app oficial deu para um encontro com
+   personagens (Princess Pavilion, Rencontre Royale…), posta à mão, com um
+   push X min antes (a vigia; é o único lembrete que ela ainda manda). */
 let PROX_F = 'todos';                // todos | fav | ela
 const PROX_JA = 5;
 const diaSeguinte = (d) => new Date(dUTC(d).getTime() + 864e5).toISOString().slice(0, 10);
@@ -2629,7 +2635,7 @@ function proxDados() {
 function proxFiltro(f) { PROX_F = f; renderProximos(); }
 
 function renderProximos() {
-  let html = '<div id="prox-ref" class="atr-ref"></div>';
+  let html = '<div id="prox-marc"></div><div id="prox-ref" class="atr-ref"></div>';
   html += '<div class="chips atr-chips">' + [['todos', 'Todos'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela']]
     .map(([f, t]) => `<button type="button" class="chip${PROX_F === f ? ' on' : ''}" onclick="proxFiltro('${f}')">${t}</button>`).join('') + '</div>';
   html += '<div id="prox-aqui"></div><div id="prox-lista"></div>';
@@ -2643,6 +2649,8 @@ function proxLista() {
   if (!el) return;
   const D = proxDados();
   atrRefPintar(D);
+  const mcEl = $('prox-marc');
+  if (mcEl) mcEl.innerHTML = marcHtml(D);
   const aqEl = $('prox-aqui');
   if (aqEl) aqEl.innerHTML = atrAquiHtml();
   let html = '';
@@ -2693,6 +2701,107 @@ function proxLinha(x, D) {
     + (l3 ? `<small class="pr-dep">${l3}</small>` : '') + '</div></div>';
 }
 
+// ── as marcações (com lembrete push) ──
+// Ficam na tabela do plano: tipo 'personagem' (a hora do encontro; as novas)
+// ou 'reserva' (a hora de reservar na app oficial, as do plano antigo), com
+// `lembrar_min`. A vigia (disney-vigia) só lembra estas (eMarcacao, igual lá).
+const eMarcacao = (i) => (i.tipo === 'personagem' || i.tipo === 'reserva') && i.lembrar_min != null && !!i.hora && !i.nao_feito;
+// As que ainda vêm (uma de hoje fica até 10 min depois da hora).
+function marcacoesProx(a) {
+  a = a || agoraEm(TZ);
+  return PLANO.filter((i) => eMarcacao(i) && !i.feito && (i.dia > a.data || (i.dia === a.data && minParis(i) >= a.min - 10)))
+    .sort((x, y) => (x.dia < y.dia ? -1 : x.dia > y.dia ? 1 : minParis(x) - minParis(y)));
+}
+const lembrarTxt = (n) => (n ? `🔔 ${n} min antes` : '🔔 na hora');
+function marcHtml(D) {
+  const linhas = marcacoesProx().map((i) => {
+    const hoje = i.dia === D.hoje, m = minParis(i), falta = hoje ? m - D.ag : null;
+    const quando = !hoje ? (i.dia === diaSeguinte(D.hoje) ? 'amanhã' : diaCurto(i.dia).toLowerCase())
+      : falta < 0 ? `foi há ${-falta} min` : faltaTxt(falta);
+    // A pé até lá (num encontro de hoje que ainda vem, se se souber o sítio).
+    let ape = '';
+    const q = hoje && falta >= 0 && i.tipo !== 'reserva' && i.entidade_id ? posEnt(i.entidade_id) : null;
+    if (q) {
+      const min = minutosAPe(metros(D.ref.p, q)), sai = m - min - 5;
+      ape = `🚶 ${min} min` + (sai <= D.ag ? ' · <i class="px-mau">🏃 saiam já</i>'
+        : sai - D.ag <= 45 ? ` · <i class="px-sair">saiam às ${h0(minHm(sai))}</i>` : '');
+    }
+    return `<div class="px mc${hoje && falta <= 30 ? ' ja' : ''}" onclick="abrirMarcacao(${i.id})"><span class="px-h">${h0(hhmm(i.hora))}</span>`
+      + `<div class="px-tx"><b>${esc(i.titulo)}</b><small>${quando} · ${lembrarTxt(i.lembrar_min)}</small>${ape ? `<small>${ape}</small>` : ''}</div></div>`;
+  }).join('');
+  return '<div class="card marc"><div class="marc-cab"><b>🔔 Marcações</b>'
+    + '<button type="button" class="btn-sec marc-mais" onclick="abrirMarcacao()">＋ Marcação</button></div>'
+    + (linhas || '<p class="marc-dica">Marcaram um encontro na app oficial (Princess Pavilion, Anna e Elsa…)? '
+      + 'Ponham aqui a hora: chega um aviso no telemóvel 5 min antes.</p>') + '</div>';
+}
+// A folha: o quê (com as atrações e espetáculos dos dois parques para
+// escolher), o dia, a hora e quanto antes avisa. id: editar; entId: a partir
+// da folha de uma atração/espetáculo.
+function abrirMarcacao(id, entId) {
+  const a = agoraEm(TZ);
+  const it = id ? PLANO.find((x) => x.id === id) : null;
+  if (id && !it) return;
+  const e = entId ? ENT.get(entId) : null;
+  const titulo = it ? it.titulo : e ? e.name : '';
+  const dias = DIAS.filter((d) => d >= a.data || (it && d === it.dia));
+  const dia = it ? it.dia : (dias.includes(a.data) ? a.data : (dias[0] || DIAS[0]));
+  const lem = it ? it.lembrar_min : 5;
+  const nomes = [...new Set([...ENT.values()].filter(atrDoTipo).map((x) => x.name))].sort((x, y) => nomeOrdem(x).localeCompare(nomeOrdem(y)));
+  abrirFolha(`<h3>${it ? '🔔 Marcação' : '🔔 Nova marcação'}</h3>
+    <p class="mu pequeno">A hora que vos deram na app oficial. Chega um aviso no telemóvel antes (com as notificações ligadas, em Avisos).</p>
+    <div class="campo"><label>O quê</label><input id="mc-titulo" list="mc-nomes" value="${esc(titulo)}" placeholder="Ex.: Princess Pavilion" autocomplete="off">
+      <datalist id="mc-nomes">${nomes.map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist></div>
+    <div class="linha2">
+      <div class="campo"><label>Dia</label><select id="mc-dia">${(dias.length ? dias : DIAS).map((d) =>
+        `<option value="${d}"${d === dia ? ' selected' : ''}>${d === a.data ? 'Hoje' : diaCurto(d)}</option>`).join('')}</select></div>
+      <div class="campo"><label>Hora</label><input id="mc-hora" type="time" value="${esc(hhmm(it?.hora))}"></div>
+    </div>
+    <div class="campo"><label>Avisar</label><select id="mc-lem">${[[5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes'], [0, 'Na hora']]
+      .map(([v, n]) => `<option value="${v}"${v === lem ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="botoes">${it ? `<button type="button" class="btn-apagar" onclick="marcApagar(${it.id})">Apagar</button>` : ''}
+      <button type="button" class="btn-sec" onclick="fecharFolha()">Cancelar</button>
+      <button type="button" class="btn-pri" onclick="marcGuardar(${it ? it.id : 'null'})">Guardar</button></div>`);
+  if (!titulo) setTimeout(() => $('mc-titulo')?.focus(), 250);
+}
+async function marcGuardar(id) {
+  const titulo = $('mc-titulo').value.trim(), hora = $('mc-hora').value, dia = $('mc-dia').value, lem = Number($('mc-lem').value);
+  if (!titulo) { toast('Falta o "O quê".', 1); return; }
+  if (!hora) { toast('Falta a hora.', 1); return; }
+  const a = agoraEm(TZ);
+  if (dia === a.data && hm2min(hora) < a.min && !confirm('Essa hora já passou hoje. Guardar na mesma?')) return;
+  // Ligada à atração/espetáculo com esse nome (dá o sítio, para o "a pé").
+  const n = semAcento(titulo);
+  const e = [...ENT.values()].find((x) => atrDoTipo(x) && semAcento(x.name) === n);
+  const antes = id ? PLANO.find((x) => x.id === id) : null;
+  const manter = antes && antes.titulo === titulo;
+  const d = { titulo, dia, hora, fuso: TZ, lembrar_min: lem, nao_feito: false, feito: false,
+    entidade_id: e ? e.id : manter ? antes.entidade_id : null, parque: e ? e.parque : manter ? antes.parque : null };
+  if (!id) d.tipo = 'personagem';
+  try {
+    if (id) {
+      const r = await sbReq('PATCH', `plano?id=eq.${id}`, d, { Prefer: 'return=representation' });
+      const k = PLANO.findIndex((x) => x.id === id);
+      if (k >= 0) PLANO[k] = (r && r[0]) || Object.assign({}, PLANO[k], d);
+    } else {
+      const r = await sbReq('POST', 'plano', d, { Prefer: 'return=representation' });
+      if (r && r[0]) PLANO.push(r[0]);
+    }
+    ordenarPlano(); lsSet('dl_plano', PLANO);
+    fecharFolha();
+    toast(`🔔 ${titulo} · ${dia === a.data ? 'hoje' : diaCurto(dia).toLowerCase()} às ${h0(hora)}`
+      + (pushLigado() ? '' : ' · liguem as notificações em Avisos'));
+    renderAtual();
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+}
+async function marcApagar(id) {
+  if (!confirm('Apagar esta marcação (e o aviso)?')) return;
+  try {
+    await sbReq('DELETE', `plano?id=eq.${id}`, undefined, { Prefer: 'return=minimal' });
+    PLANO = PLANO.filter((x) => x.id !== id); lsSet('dl_plano', PLANO);
+    fecharFolha(); renderAtual();
+  } catch (e) { toast('Não apagou: ' + e.message, 1); }
+}
+
 /* ── ECRÃ AVISOS ─────────────────────────────────────────────────────── */
 function renderAvisos() {
   let html = '<div class="card"><div id="cfg-push" class="push-card"></div></div>';
@@ -2700,7 +2809,7 @@ function renderAvisos() {
   html += `<div class="card vigia"><b>👀 A vigia</b><span>${ULTIMA && ULTIMA.quando
     ? `Última verificação: ${esc(quandoTxt(ULTIMA.quando))}${erros ? ` · ⚠️ ${esc(ULTIMA.erros.join('; '))}` : ' ✓'}`
     : 'Começa a vigiar a 9 de dezembro, de 5 em 5 minutos.'}</span>
-    <small>Vê de 5 em 5 minutos os horários dos parques, as atrações, os espetáculos e a chuva, e avisa aqui (e no telemóvel) quando alguma coisa muda.</small></div>`;
+    <small>De 5 em 5 minutos: lembra as 🔔 marcações (em Próximos) à hora que escolheram, avisa se mudar o horário de um parque ou se vier chuva, e manda o resumo do dia às 7h.</small></div>`;
   if (!AVISOS.length) html += '<div class="vazio">Ainda não há avisos.</div>';
   else html += '<div class="lista avisos">' + AVISOS.map((a) => `<div class="av av-${esc(a.tipo)}">
       <div><b>${esc(a.titulo)}</b><p>${esc(a.corpo)}</p><small>${esc(quandoTxt(a.criado_em))}${a.resultado ? ' · ' + esc(a.resultado) : ''}</small></div>
@@ -2770,7 +2879,9 @@ async function acessoRetirar(email) {
    círculo do cartão, ou aqui) pergunta porquê e oferece a IA para o voltar
    a encaixar, ou descartá-lo: fica riscado no plano, com a nota. */
 let VER = null;             // o id do item aberto para ver (para o refrescar)
+let _folhaT = null;
 function abrirFolha(html) {
+  clearTimeout(_folhaT);    // (a de fechar a anterior não a pode esconder)
   fecharMiniMapa();         // o mapa pequeno da folha de antes
   VER = null;
   $('folha-in').innerHTML = html;
@@ -2782,7 +2893,8 @@ function fecharFolha() {
   fecharMiniMapa();
   VER = null;
   $('folha').classList.remove('on');
-  setTimeout(() => { $('folha').hidden = true; }, 220);
+  clearTimeout(_folhaT);
+  _folhaT = setTimeout(() => { $('folha').hidden = true; }, 220);
 }
 function opcoesEntidade(cod, sel) {
   const l = (LIVE[cod] || []).filter((e) => !/^Reserved/i.test(e.name))
@@ -3542,6 +3654,8 @@ async function encPor(i) {
    (`push_registar`). Quem envia é a vigia, por isso nada depende de a app
    estar aberta. No iPhone só funciona com a app no ecrã principal. */
 const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+// (só uma pista para o toast das marcações: a autorização dada neste telemóvel)
+const pushLigado = () => pushSuportado() && Notification.permission === 'granted';
 function pushIOSsemInstalar() {
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent);
   const inst = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
@@ -3578,7 +3692,7 @@ async function pushPintar() {
   if (!b2) return;
   if (sub && est && est.registado) b2.innerHTML = linha('Ligadas neste telemóvel ✓', sw(true, 'pushDesligar()'));
   else b2.innerHTML = linha('Desligadas neste telemóvel', sw(false, 'pushLigar()'),
-    '<p class="push-o">Liga para receberes os avisos (horários, chuva, atrações paradas) e os lembretes — mesmo com a app fechada.</p>');
+    '<p class="push-o">Liga para receberes os lembretes das 🔔 marcações e os avisos (horários, chuva) — mesmo com a app fechada.</p>');
 }
 async function pushLigar() {
   if (!pushSuportado()) return;

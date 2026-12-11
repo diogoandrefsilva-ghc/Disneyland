@@ -122,7 +122,9 @@ cada resumo (uma vez), o aviso `acertar`: as horas do plano desse dia que não
 batem com o `/schedule` de cada atração/espetáculo (de manhã, só as que ainda
 vêm). `{ acao: "acertar", dia }` devolve só essa lista, sem avisar (testes). A
 primeira volta só aprende (não avisa "mudou"). Os itens descartados (`nao_feito`)
-ficam de fora, como os feitos à mão (`fora`): sem lembretes nem avisos. Secrets VAPID partilhados com
+ficam de fora, como os feitos à mão (`fora`): sem lembretes nem avisos.
+**Desde o build 21** só vê as marcações (ver "Os separadores"): o que está
+acima sobre os itens do plano fica desligado (`AVISOS_DO_PLANO`). Secrets VAPID partilhados com
 as outras apps. Publicar: `supabase functions deploy disney-vigia` (ou pelo
 MCP do Supabase).
 
@@ -290,8 +292,23 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   plano"; **Mais** sem o cartão da IA. A folha da atração sem "Adicionar ao
   plano"/"Onde encaixar" (fica o ✓ Já fizemos, o ▶ a fazer agora, ir a pé e
   🗺️ No mapa, que abre o separador Mapa nela).
-- A vigia (servidor) não mudou: continua a ver os itens do plano (lembretes,
-  "acertar"…).
+- **🔔 Marcações** (secção "Marcações", antes de ECRÃ AVISOS): os encontros
+  com personagens (e afins) com hora dada pela app oficial. São itens de
+  `disney.plano` com `tipo` `personagem` (ou `reserva`, os antigos "📲
+  Reservar…") e `lembrar_min` (`eMarcacao`; sem `nao_feito`). O cartão em cima
+  dos Próximos (`marcHtml`) lista as que faltam (`marcacoesProx`), com a pé /
+  "saiam às"; "＋ Marcação" ou, na folha da atração, "🔔 Temos marcação a uma
+  hora" abrem `abrirMarcacao` (o quê — liga-se à entidade pelo nome exato —,
+  dia, hora, avisar 5/10/15/30 min antes ou na hora); `marcGuardar` grava
+  (POST/PATCH em `plano`), `marcApagar` apaga. A folha da atração mostra as
+  marcações dela ("🔔 Marcação: hoje às HH:MM").
+- **A vigia, desde o build 21**, só olha para as marcações (`eMarcacao`): os
+  lembretes delas (`#prox`), e no resumo das 7h/20:30 a lista "🔔 HH:MM …".
+  Os avisos dos itens do plano (atração parada/voltou, em obras, sessões
+  mudadas, `acertar`) estão desligados com `AVISOS_DO_PLANO = false`; o
+  horário dos parques e a chuva continuam. O lembrete sai na primeira volta
+  a partir de N+2 min antes; com o cron de 5 em 5 min chega entre N+2 e N−3
+  min antes (pedido "5 min antes": entre 7 e 2 min antes).
 
 ## Esperas e atrações
 - A espera **agora** vem do `/live` (Ao vivo, Atrações e, no próprio dia, o
