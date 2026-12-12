@@ -14,7 +14,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-build="27">
+<body data-build="28">
 
 <!-- Arranque -->
 <div id="splash"><div class="sp-in"><img src="icone-claro.png" alt=""><b>Disneyland</b><small>10 – 13 dez 2026</small></div></div>
@@ -80,7 +80,8 @@
   <div id="offline" hidden>Sem rede — a mostrar a última cópia guardada</div>
 
   <main>
-    <section id="s-atr" class="sec on"></section>
+    <section id="s-plano" class="sec on"></section>
+    <section id="s-atr" class="sec"></section>
     <section id="s-mapa" class="sec"></section>
     <section id="s-prox" class="sec"></section>
     <section id="s-comer" class="sec"></section>
@@ -89,11 +90,11 @@
   </main>
 
   <nav id="nav">
-    <button type="button" data-s="atr" class="on" onclick="tab('atr')"><span>🎠</span>Atrações</button>
+    <button type="button" data-s="plano" class="on" onclick="tab('plano')"><span>🎯</span>Plano</button>
+    <button type="button" data-s="atr" onclick="tab('atr')"><span>🎠</span>Atrações</button>
     <button type="button" data-s="mapa" onclick="tab('mapa')"><span>🗺️</span>Mapa</button>
     <button type="button" data-s="prox" onclick="tab('prox')"><span>⏰</span>Próximos</button>
     <button type="button" data-s="comer" onclick="tab('comer')"><span>🍽️</span>Comer</button>
-    <button type="button" data-s="avisos" onclick="tab('avisos')"><span>🔔</span>Avisos<i id="nav-badge" hidden></i></button>
     <button type="button" data-s="mais" onclick="tab('mais')"><span>✨</span>Mais</button>
   </nav>
 </div>

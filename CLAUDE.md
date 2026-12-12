@@ -15,14 +15,17 @@ anon key em `app.js` é pública de propósito (tal como nas outras apps).
 
 ## Estrutura
 - `index.html` — só markup: splash, login (`page-login`, `page-nova-pass`,
-  `page-sem-acesso`), e a app com 6 separadores (`s-atr` Atrações, `s-mapa`
-  Mapa, `s-prox` Próximos, `s-comer` Comer, `s-avisos` Avisos, `s-mais` Mais) e a folha
+  `page-sem-acesso`), e a app com 6 separadores na barra (`s-plano` 🎯 Plano,
+  `s-atr` Atrações, `s-mapa` Mapa, `s-prox` Próximos, `s-comer` Comer, `s-mais`
+  Mais; e `s-avisos` Avisos, sem botão desde o build 28) e a folha
   `#folha` (ver atração; ver e editar um item do plano, já sem uso).
 - **Desde o build 21 a app é mais simples**: o Plano (Agora/Agenda/Mapa), o Ao
   vivo e o botão ✨ IA saíram da navegação, a pedido ("o plano não
   interessa"). O código deles continua em `app.js` (e a tabela `plano`
   continua a ser onde se grava o "✓ já fizemos"), mas não se mostra; os
-  endereços antigos dos push (`#dia-…`) abrem os Avisos e `#vivo` as Atrações.
+  endereços antigos dos push (`#dia-…`) abrem o 🎯 Plano (até ao build 27, os
+  Avisos) e `#vivo` as Atrações. O 🎯 Plano do build 28 é outra coisa: os
+  objetivos do dia (ver "Os separadores").
   As secções abaixo sobre o Plano, o Agora, o Ao vivo e a IA descrevem esse
   código adormecido.
 - `app.js` — toda a lógica, funções globais (não é módulo). Secções (`grep`
@@ -270,7 +273,18 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   e as seguintes. Ordem: espera/próximos ou "Perto" (`dl_vivo_ord`).
 
 ## Os separadores (desde o build 21)
-- **🎠 Atrações** (o de arranque): a lista, como está descrita em "Esperas e
+- **🎯 Plano** (desde o build 28, o primeiro da barra; `renderPlano`/
+  `planoLista`, na secção OBJETIVOS DO DIA): pedido "retirar o menu de avisos e
+  transpor a parte dos Objetivos para um novo separador chamado Plano". Em cima
+  de onde se contam os minutos a pé (`#pl-ref`) e o "a fazer agora"
+  (`atrAquiHtml`); depois o cartão dos 🎯 objetivos (`objCartaoHtml`), sempre
+  aberto. Sem viagem pela frente: "A viagem acabou".
+- **Os Avisos** (desde o build 28) já não estão na barra: abrem-se em Mais ›
+  Notificações › "🔔 Avisos que chegaram" (com quantos há novos) e pelos push
+  (`#avisos`); com eles à frente acende-se o Mais, e "‹ Mais" volta. As
+  notificações ligam-se só em Mais. Não há bolinha vermelha (`pintarBadge` não
+  faz nada sem o `#nav-badge`).
+- **🎠 Atrações**: a lista, como está descrita em "Esperas e
   atrações" abaixo, mas só em lista (sem ☰/🗺️) e sem o cartão "★ A seguir
   nas favoritas" (o papel dele é agora o dos Próximos).
 - **🗺️ Mapa** (`renderMapa`, na secção ECRÃ ATRAÇÕES, "o mapa"): só o mapa, a
@@ -293,7 +307,7 @@ formulário; Cancelar volta à consulta). Um item novo vai direto ao formulário
   e as sessões seguintes. Filtros Todos · ★ Favoritas · 👧 Para ela. Hoje
   acabado, os de amanhã (do `/schedule` de cada espetáculo: `carregarHoras`
   busca agora também os SHOW).
-- **Avisos** sem os botões "✨ Rever o plano com a IA" e "📅 Acertar no
+- **Avisos** (fora da barra desde o build 28) sem os botões "✨ Rever o plano com a IA" e "📅 Acertar no
   plano"; **Mais** sem o cartão da IA. A folha da atração sem "Adicionar ao
   plano"/"Onde encaixar" (fica o ✓ Já fizemos, o ▶ a fazer agora, ir a pé e
   🗺️ No mapa, que abre o separador Mapa nela).
@@ -340,7 +354,22 @@ horas oficiais do evento; nas sem horário, bastam intervalos de 15 minutos".
   confirmação), e "＋ Fizemos outra vez" (`'outra'`): só assim se grava
   outra, nunca sem querer; o "Estamos a fazer agora" some. `_fizOcup`: dois
   toques não gravam dois. A linha "Já fizemos" dos pormenores só mostra os
-  outros dias.
+  dias fora da viagem.
+- **Noutro dia da viagem** (desde o build 28; pedido: "queria marcar isto como
+  feito no primeiro dia. Não consigo": o Princess Cavalcade, no sábado às 7:14,
+  só deixava hoje e ainda não havia sessão). Por cima das horas, os dias da
+  viagem até hoje (`fizDias`: "Qui 10 · Ontem · Hoje", `FIZ.dia`, `fizDiaPor`;
+  por defeito hoje). Num dia que passou, todas as sessões desse dia (`HORAS`);
+  se já não se sabem (a fonte deixa de dar os dias que passaram), as de outro
+  dia, com a nota "costumam ser as mesmas"; numa atração, de 15 em 15 min no
+  horário desse dia (sem o "até agora"). Grava com `fizemosAgora(id, null,
+  { ficar, dia, hm })`: o item por fazer dessa atração nesse dia (o objetivo
+  primeiro) ou um novo nesse dia. O grupo mostra as feitas de todos os dias
+  da viagem ("Vimos qui 10 às 14:30" · Mudar a hora · Desfazer); "Estamos a
+  fazer agora" só se ainda não a fizeram hoje; com alguma feita, o escolher
+  só abre em "＋ Fizemos outra vez". O "Mudar a hora" fica no dia dela (sem
+  os dias; para outro dia, Desfazer e marcar outra vez). O `carregarHorarios`
+  guarda agora os dias que passaram (`SCHED`), como o `carregarHoras`.
 - O `fizemosAgora` de uma atração sem sessões nunca grava depois da hora a
   que ela fechou (o ○ dos objetivos às 23:00 fica às 21:00).
 - A hora do 🎯 objetivo numa atração (ou espetáculo sem sessões publicadas) é
@@ -398,8 +427,8 @@ OBJETIVOS DO DIA de `app.js`.
   fazer agora" que acabou). O `fizemosAgora` prefere o item do objetivo. O ○
   do cartão marca agora (só hoje); o ✓ desmarca todos os dessa atração nesse
   dia. Tirar um já feito só lhe tira o `objetivo` (fica o registo).
-- **O cartão** (`objCartaoHtml`, em cima das Atrações, fora da pesquisa; aberto
-  ou fechado em `dl_obj_aberto`, fechado mostra o próximo): o dia à vista
+- **O cartão** (`objCartaoHtml`; desde o build 28 é o separador 🎯 Plano,
+  sempre aberto; até ao 27 estava em cima das Atrações): o dia à vista
   (hoje; os outros que faltam num toque, com quantos têm), primeiro os com
   hora (pela hora: quanto falta, a fila ou "⚠️ não há sessão a essa hora", a
   pé e "saiam às", como nos Próximos), depois "Quando der" (do mais perto), no
@@ -520,8 +549,8 @@ que comer".
   ☆ Favorita e, durante a viagem, "✓ Fizemos agora" (`fizemosAgora`): marca
   o item de hoje ainda não marcado (também o que só passou da hora) ou
   junta-o já feito à hora atual.
-- A app volta a abrir no último separador entre Atrações, Mapa, Próximos e Comer
-  (`dl_tab`), quando abre sem `#`.
+- A app volta a abrir no último separador entre Plano, Atrações, Mapa, Próximos e
+  Comer (`dl_tab`; à primeira, o Plano), quando abre sem `#`.
 
 ## Fotos e descrições (desde o build 23; fotos à mão desde o 24)
 A api.themeparks.wiki não tem fotos nem descrições ("à maneira da app da
@@ -571,8 +600,9 @@ Objetivo), a
 descrição, os pormenores numa lista à maneira do iPhone (`ent-lista`: as
 sessões em pastilhas, as que passaram riscadas e a próxima a cheio; horário,
 altura, filas, procura, Premier Access, nota) e, durante a viagem, o registo
-(`ent-grupo` `#ent-fiz`: "Estamos a fazer agora" e "Já fizemos — a que
-horas?", ou o que já fizeram hoje; ver "A hora das feitas"; com uma a
+(`ent-grupo` `#ent-fiz`: "Estamos a fazer agora" e "Já fizemos — quando?"
+(o dia e a hora), ou o que já fizeram nos dias da viagem; ver "A hora das
+feitas"; com uma a
 decorrer, o cartão azul `ent-aqui`). Os ícones são SVG (`IC`/`ic(nome)` em
 app.js, ao pé do `btnGmaps`), não emojis.
 
@@ -583,4 +613,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 27, `disneyland-v27`).
+build 28, `disneyland-v28`).
