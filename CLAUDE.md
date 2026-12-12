@@ -101,6 +101,9 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
   de estar em Settings › API › Exposed schemas).
 
 ## Fontes externas
+- **As pesquisas** (Atrações e "＋ Objetivos"; desde o build 29) ignoram
+  acentos, apóstrofos e pontuação (`nomeNorm`): o iPhone escreve "Let’s" e a
+  fonte tanto tem "Let's" como "Let’s".
 - **api.themeparks.wiki** (não oficial; lê a app da Disney): `/live`
   (estado, espera, sessões de HOJE) e `/schedule` (horários dos parques e
   Extra Magic Time). Disneyland Park `dae968d5-…`, Disney Adventure World
@@ -237,7 +240,10 @@ ponto genérico 48.86872, 2.781826 ignora-se) → o hotel. Os itens `reserva`
 (fila virtual na app oficial) não vão ao mapa. Os marcadores juntam-se
 quando ficariam a menos de 30 px ao zoom atual e separam-se ao aproximar.
 Na folha do item há um mapa pequeno (só a ver; em ✏️ Editar, para
-escolher/acertar o sítio). O `SITIOS` também tem o Videopolis (Let's Sing).
+escolher/acertar o sítio). O `SITIOS` também tem o Videopolis (Let's Sing). O Let's Save Christmas (Castle
+Stage, Le Théâtre du Château) foi acertado em 12/12/2026 pelo GPS de quem lá
+estava (estava ~70 m a oeste): um sítio do `SITIOS` acerta-se assim, com o
+ponto azul do mapa e os marcadores à volta como referência.
 **Ir a pé**: `gmapsAPe(p)`/`btnGmaps(p)` abrem o Google Maps com o caminho a
 pé até ao sítio (`/maps/dir/?api=1&destination=lat,lng&travelmode=walking`):
 na folha do item, na folha da atração e no balão do mapa.
@@ -613,4 +619,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 28, `disneyland-v28`).
+build 29, `disneyland-v29`).

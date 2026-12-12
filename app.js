@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 28;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 29;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -47,7 +47,8 @@ const PONTO_GENERICO = [48.86872, 2.781826];
 const SITIOS = {
   '33abfdae-8cbc-4d10-bde7-5a72d3ba3e12': [48.87205, 2.77770, 'Main Street (o desfile passa aqui)'],
   'f536a088-893e-46a4-be13-8a7e80fd4c29': [48.87125, 2.77890, 'Town Square'],
-  'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87345, 2.77605, 'Castle Stage, atrás do castelo'],
+  // (12/12/2026, acertado pelo GPS de quem lá estava a ver: antes estava ~70 m a oeste)
+  'b2a96c09-dfd1-4f67-a923-f138535e3687': [48.87325, 2.77694, 'Castle Stage (Le Théâtre du Château), atrás do castelo'],
   '00e5085b-f054-4d69-ade7-b38aa0fd1baa': [48.87406, 2.77810, 'Videopolis (Discoveryland)'],
   '000d0808-5322-4e37-81b4-1ede6118007e': [48.87300, 2.77625, 'Castelo da Bela Adormecida'],
   '7d0660a9-cc08-45c0-9ab7-2699f5369771': [48.87240, 2.77700, 'Central Plaza (em frente ao castelo)'],   // Disney Tales of Magic: vê-se daqui
@@ -2544,8 +2545,9 @@ function atrPassa(e, its) {
   if (ATR_F === 'ela' && (!elaDe(e.id) || !elaPode(e))) return false;
   if (ATR_F === 'fav' && !FAVS.has(e.id)) return false;
   if (ATR_F === 'feitas' && !its.some(feitaMao)) return false;
-  const q = semAcento(ATR_Q.trim());
-  return !q || semAcento(e.name).includes(q);
+  // (sem acentos, apóstrofos nem pontuação: "let’s save" encontra "Let's Save…")
+  const q = nomeNorm(ATR_Q);
+  return !q || nomeNorm(e.name).includes(q);
 }
 // O melhor primeiro (a ordem ⏱ Espera e a cara de um grupo no mapa): o que
 // se pode fazer (a funcionar, ou com sessão hoje) e, nisso, o que se faz mais
@@ -3464,7 +3466,7 @@ function objEscFiltro(f) { OE.f = f; objEscLista(); }
 function objEscLista() {
   const el = $('oe-lista');
   if (!el || !OE.dia) return;
-  const hoje = agoraEm(TZ).data, dia = OE.dia, q = semAcento(OE.q.trim());
+  const hoje = agoraEm(TZ).data, dia = OE.dia, q = nomeNorm(OE.q);
   $('oe-dias').innerHTML = `<div class="seg mini ob-dias">${objDias().map((d) => {
     const n = objetivosDe(d).length;
     return `<button type="button" class="${d === dia ? 'on' : ''}" onclick="objEscDia('${d}')">${objDiaRot(d, hoje)}${n ? ` <small>${n}</small>` : ''}</button>`;
@@ -3475,7 +3477,7 @@ function objEscLista() {
   const lst = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)))
     .filter((e) => e && atrDoTipo(e) && !vistos.has(e.id) && vistos.add(e.id))
     .filter((e) => (OE.f !== 'fav' || FAVS.has(e.id)) && (OE.f !== 'ela' || (elaDe(e.id) && elaPode(e)))
-      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || semAcento(e.name).includes(q)))
+      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || nomeNorm(e.name).includes(q)))
     .sort((x, y) => nomeOrdem(x.name).localeCompare(nomeOrdem(y.name)));
   el.innerHTML = lst.map((e) => {
     const o = objDe(e.id, dia), f = o && objFeitoIt(o);
@@ -4383,7 +4385,8 @@ function verItem(id) {
 
 // A atração ou espetáculo com o nome mais parecido (do mesmo parque, se o
 // item o diz): "Let's Sing Christmas! 🎄" ↔ "Let’s Sing Christmas!".
-const nomeNorm = (t) => semAcento(t).replace(/[’'`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// (também as pesquisas: o iPhone escreve "Let’s" e a fonte pode ter "Let's")
+function nomeNorm(t) { return semAcento(t).replace(/[’'`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function sugerirEntidade(it) {
   const alvo = nomeNorm(it.titulo);
   if (!alvo) return null;
