@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 26;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 28;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -448,9 +448,25 @@ function semRede(sim) { $('offline').hidden = !sim; }
 let LIVE = lsGet('dl_live', { at: 0, dlp: [], daw: [] });
 let SCHED = lsGet('dl_sched', { at: 0, dlp: {}, daw: {} });
 let ENT = new Map();
+// Depois da hora de fecho do parque (o /schedule), as atrações ficam fechadas,
+// diga o /live o que disser: em 11/12/2026 o parque fechou às 21:00 e às 23:00
+// o /live ainda dava 31 atrações "a funcionar", com filas que mudavam (um
+// evento à parte, com outro bilhete). depoisFecho: a hora a que o parque fechou.
+function parqueFechou(cod, a) {
+  const h = SCHED[cod]?.[a.data];
+  return h && h.abre && h.fecha && hm2min(h.fecha) > hm2min(h.abre) && a.min >= hm2min(h.fecha) ? h.fecha : null;
+}
 function indexarLive() {
   ENT = new Map();
-  for (const cod of ['dlp', 'daw']) for (const e of LIVE[cod] || []) ENT.set(e.id, Object.assign({}, e, { parque: cod }));
+  const a = agoraEm(TZ);
+  for (const cod of ['dlp', 'daw']) {
+    const fechou = parqueFechou(cod, a);
+    for (const e of LIVE[cod] || []) {
+      const x = Object.assign({}, e, { parque: cod });
+      if (fechou && x.entityType === 'ATTRACTION' && x.status === 'OPERATING') Object.assign(x, { status: 'CLOSED', queue: null, depoisFecho: fechou });
+      ENT.set(e.id, x);
+    }
+  }
 }
 indexarLive();
 async function carregarLive(forcar) {
@@ -478,6 +494,9 @@ async function carregarHorarios(forcar) {
         if (e.type === 'EXTRA_HOURS') { d.emAbre = hhmm(e.openingTime.slice(11)); d.emFecha = hhmm(e.closingTime.slice(11)); }
       }
     }));
+    // (os dias da viagem que já passaram ficam: a fonte deixa de os dar)
+    const hoje = agoraEm(TZ).data;
+    for (const c of ['dlp', 'daw']) for (const [d, v] of Object.entries(SCHED[c] || {})) if (d < hoje && !out[c][d]) out[c][d] = v;
     SCHED = out; lsSet('dl_sched', SCHED);
     return true;
   } catch (e) { return false; }
@@ -643,30 +662,33 @@ function blocosChuva(dia) {
 }
 
 /* ── NAVEGAÇÃO ───────────────────────────────────────────────────────
-   Desde o build 21, cinco separadores: 🎠 Atrações (a lista, o de arranque) ·
-   🗺️ Mapa · ⏰ Próximos (o que tem hora marcada, pela ordem) · Avisos · Mais.
-   O Plano e o Ao vivo saíram da navegação: o código fica (o plano continua a
-   ser onde se grava o "✓ já fizemos"), mas não se mostra. Os endereços antigos
-   (#dia-…, #vivo) dos avisos push vão dar aos Avisos e às Atrações. */
-let TAB = 'atr';
+   Desde o build 28, seis separadores: 🎯 Plano (os objetivos do dia; o
+   primeiro) · 🎠 Atrações · 🗺️ Mapa · ⏰ Próximos (o que tem hora marcada,
+   pela ordem) · 🍽️ Comer · Mais. Os Avisos saíram da barra (pedido): abrem-se
+   em Mais › Notificações e pelos push (#avisos). O Plano antigo (Agora/Agenda)
+   e o Ao vivo saíram no build 21: o código fica (a tabela plano continua a
+   ser onde se grava o "✓ já fizemos"), mas não se mostra. Os endereços
+   antigos (#dia-…, #vivo) vão dar ao Plano e às Atrações. */
+let TAB = 'plano';
 let DIA = null;          // o dia aberto no ecrã do plano (já não se mostra)
 let VIVO_P = 'daw';      // o parque aberto no Ao vivo (já não se mostra)
 let VIVO_F = 'ela';      // filtro do Ao vivo: ela | todas | shows
 let VIVO_ORD = lsGet('dl_vivo_ord', 'espera');   // ordem do Ao vivo: espera (ou a próxima sessão) | perto
 let ATR_F = 'todas', ATR_Q = '';  // Atrações: filtro (todas | fav | ela | feitas) · pesquisa
 // (a ordem das Atrações, ATR_O, está na secção ECRÃ ATRAÇÕES)
-const TABS = ['atr', 'mapa', 'prox', 'comer', 'avisos', 'mais'];
-const comGps = (t) => t === 'atr' || t === 'mapa' || t === 'prox' || t === 'comer';
+const TABS = ['plano', 'atr', 'mapa', 'prox', 'comer', 'avisos', 'mais'];
+const comGps = (t) => t === 'plano' || t === 'atr' || t === 'mapa' || t === 'prox' || t === 'comer';
 // O mapa a ecrã inteiro (a página não rola): o separador Mapa e o Comer em mapa.
 const emMapa = () => TAB === 'mapa' || (TAB === 'comer' && COMER_V === 'mapa');
 function tab(t, semScroll) {
-  if (!TABS.includes(t)) t = 'atr';
+  if (!TABS.includes(t)) t = 'plano';
   TAB = t;
   pararGeo(); agGeoParar();
   if (!comGps(t)) atrGeoParar();
   if (comGps(t)) lsSet('dl_tab', t);    // a app volta a abrir aqui
   document.querySelectorAll('.sec').forEach((s) => s.classList.toggle('on', s.id === 's-' + t));
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === t));
+  // (os Avisos já não têm botão: abrem-se a partir de Mais)
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.s === (t === 'avisos' ? 'mais' : t)));
   document.body.classList.toggle('em-mapa', emMapa());
   if (t === 'avisos') { lsSet('dl_avisos_vistos', AVISOS[0]?.id || 0); pintarBadge(); }
   renderAtual();
@@ -675,7 +697,8 @@ function tab(t, semScroll) {
   if (location.hash !== h) history.replaceState(null, '', h);
 }
 function renderAtual() {
-  if (TAB === 'atr') renderAtracoes();
+  if (TAB === 'plano') renderPlano();
+  else if (TAB === 'atr') renderAtracoes();
   else if (TAB === 'mapa') renderMapa();
   else if (TAB === 'prox') renderProximos();
   else if (TAB === 'comer') renderComer();
@@ -685,13 +708,14 @@ function renderAtual() {
 function irParaHash(h) {
   h = h || location.hash;
   const t = (h || '').replace('#', '');
-  if (/^dia/.test(t)) { tab('avisos'); return; }     // um aviso push do plano: está nos Avisos
-  tab(TABS.includes(t) ? t : 'atr');
+  if (/^dia/.test(t)) { tab('plano'); return; }      // um aviso push do plano antigo: o Plano (os objetivos)
+  tab(TABS.includes(t) ? t : 'plano');
 }
 function pintarBadge() {
   const vistos = lsGet('dl_avisos_vistos', 0);
   const n = AVISOS.filter((a) => a.id > vistos).length;
-  const b = $('nav-badge');
+  const b = $('nav-badge');          // (desde o build 28 não há: os Avisos saíram da barra)
+  if (!b) return;
   b.hidden = !n || TAB === 'avisos';
   b.textContent = n > 9 ? '9+' : n;
 }
@@ -1911,6 +1935,7 @@ function renderVivo() {
 function abrirEntidade(id) {
   const e = ENT.get(id);
   if (!e) return;
+  Object.assign(FIZ, { id, modo: null, it: null, h: null, dia: null });
   const a = agoraEm(TZ), hoje = a.data, amanha = diaSeguinte(hoje);
   const show = e.entityType === 'SHOW';
   const s = proxSessoes(e, hoje), sAm = DIAS.includes(amanha) ? proxSessoes(e, amanha) : [];
@@ -1934,7 +1959,8 @@ function abrirEntidade(id) {
     if (inf.m) st.push([`~${inf.m}<small>min</small>`, 'de espetáculo']);
   } else {
     if (e.status === 'OPERATING') st.push(w != null ? [`${w}<small>min</small>`, 'de fila agora', 'c-' + corEspera(w)] : ['Aberta', 'a funcionar', 'c-curta']);
-    else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—', 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
+    else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—',
+      e.depoisFecho ? `o parque fechou às ${h0(e.depoisFecho)}` : 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
     if (tip != null) st.push([`~${tip}<small>min</small>`, 'é o costume a esta hora']);
   }
   if (d != null) st.push([`${minutosAPe(d)}<small>min</small>`, 'a pé · ' + mTxt(d)]);
@@ -1961,9 +1987,10 @@ function abrirEntidade(id) {
     pa && pa.price && pa.price.formatted ? row('bilhete', `Premier Access: <b>${esc(pa.price.formatted)}</b>`) : '',
     CRIANCA[id] ? row('info', esc(CRIANCA[id])) : '',
   ].join('');
-  // o registo (só durante a viagem)
+  // o registo (só durante a viagem); as dos dias da viagem estão em baixo, no #ent-fiz
+  const fOutras = viagem ? feitas.filter((i) => !DIAS.includes(horaFeita(i).d)) : feitas;
   const reg = [
-    feitas.length ? row('check', `<b>Já fizemos</b> · ${feitas.map((i) => feitaQuando(i, hoje)).join(', ')}`, 'ok') : '',
+    fOutras.length ? row('check', `<b>Já fizemos</b> · ${fOutras.map((i) => feitaQuando(i, hoje)).join(', ')}`, 'ok') : '',
     ...marcs.map((i) => row('sino', `<b>Marcação: ${i.dia === hoje ? 'hoje' : diaCurto(i.dia).toLowerCase()} às ${h0(hhmm(i.hora))}</b> <small>· ${lembrarTxt(i.lembrar_min).slice(3)}</small>`, 'marc', `abrirMarcacao(${i.id})`)),
   ].join('');
   const fazer = !viagem ? '' : aq && aq.id === id
@@ -1971,10 +1998,7 @@ function abrirEntidade(id) {
       <p>Desde as ${h0(hmLocal(new Date(aq.desde).toISOString(), TZ))} (${haQuanto(aq.desde)})</p><p class="eq-fim">${aquiFimHtml(aq)}</p>
       <div class="eq-bts"><button type="button" class="btn-pri" onclick="aquiAcabar()">✓ Acabámos</button>
       <button type="button" class="btn-sec" onclick="aquiCancelar()">Afinal não</button></div></div>`
-    : `<div class="ent-grupo">
-      <button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
-        <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>
-      ${fizHorasHtml(e)}</div>`;
+    : `<div class="ent-grupo" id="ent-fiz">${fizGrupoHtml(e)}</div>`;
   abrirFolha(`<div class="ent-topo"><button type="button" class="ent-x" aria-label="Fechar" onclick="fecharFolha()">${ic('x')}</button></div>
     ${fotoHero(e)}
     ${stats}
@@ -1990,24 +2014,35 @@ function abrirEntidade(id) {
 // essa hora (fica o registo). A hora que fica é a oficial (horaOficial): a da
 // sessão num espetáculo, o quarto de hora numa atração. Acaba o "estamos a
 // fazer agora" dessa atração. op.auto: o "a fazer agora" chegou à hora
-// prevista (aquiVerificar): não fecha a folha nem mostra erros. Devolve se gravou.
+// prevista (aquiVerificar): não fecha a folha nem mostra erros. op.ficar: o
+// "Já fizemos" da folha (fizPor), que fica aberta. op.dia + op.hm: um dia e
+// uma hora já escolhidos (o "Já fizemos" da folha; desde o build 28 também um
+// dia da viagem que já passou). Devolve se gravou.
 async function fizemosAgora(id, desde, op = {}) {
-  const e = ENT.get(id), a = agoraEm(TZ);
-  if (!e || !DIAS.includes(a.data)) return false;
-  // (agora: uma sessão que começa daqui a ≤5 min já conta)
-  const of = horaOficial(e, a.data, desde ? minDeTs(desde) : a.min, desde ? 0 : PROX_JA);
-  const hm = of.hm, quando = isoParis(a.data, hm);
+  const e = ENT.get(id), a = agoraEm(TZ), dia = op.hm && op.dia ? op.dia : a.data;
+  if (!e || !DIAS.includes(dia) || dia > a.data) return false;
+  let of;
+  if (op.hm) of = { hm: op.hm, ses: sessoesDia(e, dia).includes(op.hm) };
+  else {
+    // (agora: uma sessão que começa daqui a ≤5 min já conta)
+    of = horaOficial(e, dia, desde ? minDeTs(desde) : a.min, desde ? 0 : PROX_JA);
+    // (sem sessões, nunca depois da hora a que fechou: o ○ dos objetivos às 23:00
+    // de uma atração que fechou às 21:00 fica às 21:00)
+    const j = of.ses ? null : objJanela(e, dia);
+    if (j && hm2min(j.f) > hm2min(j.a) && hm2min(of.hm) > hm2min(j.f)) of.hm = somarMin('00:00', Math.floor(hm2min(j.f) / QUARTO) * QUARTO);
+  }
+  const hm = of.hm, quando = isoParis(dia, hm);
   const dist = (i) => (i.hora ? Math.abs(hm2min(i.hora) - hm2min(hm)) : 9999);
-  // (um "não fizemos" de hoje também conta: afinal fizeram; e um que só passou da hora;
-  // o 🎯 objetivo de hoje, se há, primeiro)
-  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === a.data && !i.feito)
+  // (um "não fizemos" desse dia também conta: afinal fizeram; e um que só passou da hora;
+  // o 🎯 objetivo desse dia, se há, primeiro)
+  const it = PLANO.filter((i) => i.entidade_id === id && i.dia === dia && !i.feito)
     .sort((x, y) => (!!y.objetivo - !!x.objetivo) || (dist(x) - dist(y)))[0];
   try {
     if (it) {
       await sbReq('PATCH', `plano?id=eq.${it.id}`, { feito: true, feito_em: quando, nao_feito: false }, { Prefer: 'return=minimal' });
       Object.assign(it, { feito: true, feito_em: quando, nao_feito: false });
     } else {
-      const r = await sbReq('POST', 'plano', { dia: a.data, hora: hm, fuso: TZ, titulo: e.name,
+      const r = await sbReq('POST', 'plano', { dia, hora: hm, fuso: TZ, titulo: e.name,
         tipo: e.entityType === 'SHOW' ? 'espetaculo' : 'atracao', parque: e.parque, entidade_id: id,
         feito: true, feito_em: quando }, { Prefer: 'return=representation' });
       if (r && r[0]) PLANO.push(r[0]);
@@ -2018,7 +2053,8 @@ async function fizemosAgora(id, desde, op = {}) {
     if (op.auto) {
       toast(`✓ ${e.name} · feita às ${h0(hm)} (assumimos que sim)`);
       if ($('folha').hidden) renderAtual();
-    } else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`); renderAtual(); }
+    } else if (op.ficar) toast(`✓ ${e.name} · ${dia === a.data ? '' : diaPassTxt(dia, a.data) + ' '}às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`);
+    else { fecharFolha(); toast(`✓ ${e.name} · às ${h0(hm)}${of.ses ? ' (a sessão)' : ''}`); renderAtual(); }
     return true;
   } catch (err) { if (!op.auto) toast('Não gravou: ' + err.message, 1); return false; }
 }
@@ -2315,30 +2351,135 @@ function aquiFimHtml(a) {
   const porque = a.ses && a.feitoEm && a.fim - a.feitoEm < 60000 ? ' (a sessão)' : ENT.get(a.id)?.entityType === 'ATTRACTION' ? ' (fila + volta)' : '';
   return `✓ Fica feita às ${h}${porque} · <button type="button" class="lnk" onclick="event.stopPropagation();aquiMais()">+15 min</button>`;
 }
-// "✓ Já fizemos, às HH:MM" (hoje), só com as horas oficiais: num espetáculo
-// (ou atração com sessões), as sessões de hoje que já começaram; sem sessões,
-// de 15 em 15 min, desde que abriu (o horário dela, senão o do parque) até
-// agora. Vem escolhida a mais recente.
-function fizHoras(e) {
-  const a = agoraEm(TZ), s = sessoesDia(e, a.data);
-  if (s.length) return { l: s.filter((t) => hm2min(t) <= a.min), ses: s };
-  const j = objJanela(e, a.data), l = [];
-  for (let m = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO; m <= a.min; m += QUARTO) l.push(somarMin('00:00', m));
-  return { l, ses: null, abre: j ? j.a : null };
+// ── "Já fizemos" na folha (desde o build 27) ──
+// Tocar numa hora marca logo: não há botão à parte (no build 26 escolhia-se a
+// hora numa lista e "nada acontecia"; o botão ao lado gravava a hora que lá
+// estivesse, a de agora). Só as horas oficiais (fizOpcoes): as sessões de hoje
+// que já começaram; sem sessões, de 15 em 15 min dentro do horário dela (até
+// à hora de fecho), primeiro a hora e depois os minutos. Feita hoje, aparece
+// "Fizemos hoje às 16:30" com "Mudar a hora" e "Desfazer", e só "＋ Fizemos
+// outra vez" grava outra (não se grava duas vezes sem querer). A folha fica
+// aberta e atualiza-se (fizRefrescar).
+const FIZ = { id: null, modo: null, it: null, h: null, dia: null };   // modo: null | 'outra' | 'mudar' (o item `it`); h: a hora escolhida; dia: o dia escolhido
+// Os dias que se podem marcar: os da viagem até hoje (desde o build 28: "queria
+// marcar isto como feito no primeiro dia").
+const fizDias = () => { const h = agoraEm(TZ).data; return DIAS.filter((d) => d <= h); };
+const fizDia = (id) => (FIZ.id === id && FIZ.dia && fizDias().includes(FIZ.dia) ? FIZ.dia : agoraEm(TZ).data);
+const fizDiaRot = (d, hoje) => diaPassTxt(d, hoje).replace(/^./, (c) => c.toUpperCase());
+// As horas que se podem escolher nesse dia: as sessões (hoje, as que já
+// começaram; num dia que passou, todas; se as desse dia já não se sabem, as de
+// outro dia, `de`: costumam ser as mesmas), ou de 15 em 15 min dentro do
+// horário (hoje, até agora).
+function fizOpcoes(e, dia) {
+  const a = agoraEm(TZ), hoje = dia === a.data;
+  let s = sessoesDia(e, dia), de = null;
+  if (!s.length && !hoje && e.entityType === 'SHOW') {
+    for (const d of [a.data, ...DIAS]) {
+      const t = d !== dia ? sessoesDia(e, d) : [];
+      if (t.length) { s = t; de = d; break; }
+    }
+  }
+  if (s.length) return { ses: s, l: hoje ? s.filter((t) => hm2min(t) <= a.min) : s, de };
+  const j = objJanela(e, dia), l = [];
+  let f = j ? hm2min(j.f) : 1439;
+  if (j && f <= hm2min(j.a)) f = 1439;
+  if (hoje) f = Math.min(f, a.min);
+  for (let m = Math.ceil(hm2min(j ? j.a : '08:00') / QUARTO) * QUARTO; m <= f; m += QUARTO) l.push(somarMin('00:00', m));
+  return { ses: null, l, abre: j ? j.a : null };
 }
-function fizHorasHtml(e) {
-  const { l, ses, abre } = fizHoras(e);
-  const sub = l.length ? (ses ? 'Só as sessões de hoje que já começaram' : 'De 15 em 15 min, até agora')
-    : ses ? `A 1.ª sessão de hoje é às ${h0(ses[0])}` : abre ? `Ainda não abriu: abre às ${h0(abre)}` : 'Ainda não abriu';
-  return `<div class="eg${l.length ? '' : ' off'}"><button type="button" class="eg-bt" onclick="fizemosAs('${e.id}')"${l.length ? '' : ' disabled'}>`
-    + `<span class="eg-ic verde">${ic('check')}</span><span class="eg-tx"><b>Já fizemos, às</b><small>${sub}</small></span></button>`
-    + (l.length ? `<select id="ent-fiz-h" aria-label="A que horas">${l.map((t, i) => `<option value="${t}"${i === l.length - 1 ? ' selected' : ''}>${h0(t)}</option>`).join('')}</select>` : '')
-    + '</div>';
+const fizChip = (t, on, acao) => `<button type="button" class="fz-c${on ? ' on' : ''}" onclick="${acao}">${t}</button>`;
+// O escolher: o dia (se já passou algum da viagem; no "Mudar a hora" fica o
+// dia dela, `diaFixo`) e a hora: as sessões (um toque), ou a hora e depois o quarto.
+function fizEscolherHtml(e, tit, extra, diaFixo) {
+  const hoje = agoraEm(TZ).data, dias = diaFixo ? [] : fizDias(), dia = diaFixo || fizDia(e.id);
+  const { ses, l, abre, de } = fizOpcoes(e, dia);
+  let cs, sub;
+  if (!l.length) {      // (só hoje: num dia que passou há sempre horas)
+    sub = (ses ? `A 1.ª sessão de hoje é às ${h0(ses[0])}.` : `Ainda não abriu hoje${abre ? ` (abre às ${h0(abre)})` : ''}.`)
+      + (dias.length > 1 ? ' Foi noutro dia? Toquem no dia.' : '');
+    cs = '';
+  } else {
+    const fim = ': fica logo marcada.';
+    if (ses || l.length <= 8) {
+      sub = (ses ? 'Toquem na sessão' : 'Toquem na hora') + fim;
+      cs = `<div class="fz-cs">${l.map((t) => fizChip(h0(t), false, `fizPor('${e.id}','${t}')`)).join('')}</div>`;
+    } else {
+      const horas = [...new Set(l.map((t) => Number(t.slice(0, 2))))];
+      const hs = FIZ.id === e.id && horas.includes(FIZ.h) ? FIZ.h : null;
+      sub = (hs == null ? 'Toquem na hora e depois nos minutos' : 'E agora os minutos') + fim;
+      cs = `<div class="fz-cs">${horas.map((h) => fizChip(h + 'h', h === hs, `fizHora('${e.id}',${h})`)).join('')}</div>`
+        + (hs == null ? '' : `<div class="fz-cs fz-q">${l.filter((t) => Number(t.slice(0, 2)) === hs)
+          .map((t) => fizChip(h0(t), false, `fizPor('${e.id}','${t}')`)).join('')}</div>`);
+    }
+    if (de) sub += ` <span class="fz-de">As sessões de ${diaPassTxt(dia, hoje)} já não se sabem: estas são as de ${diaPassTxt(de, hoje)} (costumam ser as mesmas).</span>`;
+  }
+  const ds = dias.length > 1 ? `<div class="fz-cs fz-d">${dias.map((d) => fizChip(fizDiaRot(d, hoje), d === dia, `fizDiaPor('${e.id}','${d}')`)).join('')}</div>` : '';
+  return `<div class="eg fz"><span class="eg-ic verde">${ic('check')}</span><div class="eg-tx"><b>${tit}</b>${ds}<small>${sub}${extra || ''}</small>${cs}</div></div>`;
 }
-function fizemosAs(id) {
-  const v = $('ent-fiz-h')?.value;
-  if (!v) return;
-  fizemosAgora(id, Date.now() - (agoraEm(TZ).min - hm2min(v)) * 60000);
+// O grupo do registo (#ent-fiz): "Estamos a fazer agora" (se ainda não a
+// fizeram hoje); cada vez que a fizeram nos dias da viagem (Mudar a hora ·
+// Desfazer); e "Já fizemos — quando?" (o dia e a hora) ou, se já há alguma,
+// "＋ Fizemos outra vez" (só assim se grava outra: nunca sem querer).
+function fizGrupoHtml(e) {
+  if (!e) return '';
+  const a = agoraEm(TZ), hoje = a.data, show = e.entityType === 'SHOW', id = e.id;
+  const feitas = PLANO.filter((i) => i.entidade_id === id && feitaMao(i) && DIAS.includes(horaFeita(i).d))
+    .map((i) => ({ i, f: horaFeita(i) })).sort((x, y) => (x.f.d + x.f.hm).localeCompare(y.f.d + y.f.hm));
+  const cancelar = ` <button type="button" class="lnk" onclick="fizModo('${id}')">Cancelar</button>`;
+  const vb = show ? 'Vimos' : 'Fizemos';
+  let h = '';
+  if (!feitas.some((x) => x.f.d === hoje)) {
+    const prox = proxSessoes(e, hoje).find((t) => hm2min(t) >= a.min - 5);
+    h += `<button type="button" class="eg" onclick="aquiComecar('${id}')"><span class="eg-ic azul">${ic('play', 'cheio')}</span>
+      <span class="eg-tx"><b>Estamos a fazer agora</b><small>${show ? (prox ? 'Fica feito à hora da sessão' : 'Fica feito sozinho daqui a 20 min') : 'Fica feita sozinha no fim da volta'}</small></span><span class="eg-seta">›</span></button>`;
+  }
+  h += feitas.map(({ i, f }) => (FIZ.id === id && FIZ.modo === 'mudar' && FIZ.it === i.id
+    ? fizEscolherHtml(e, `A que horas foi${f.d === hoje ? '' : ' ' + diaPassTxt(f.d, hoje)}? <small class="fz-era">(estava ${h0(f.hm)})</small>`, cancelar, f.d)
+    : `<div class="eg fz ok"><span class="eg-ic verde">${ic('check')}</span><div class="eg-tx"><b>${vb} ${diaPassTxt(f.d, hoje)} às ${h0(f.hm)}</b>`
+      + `<span class="fz-bts"><button type="button" class="lnk" onclick="fizModo('${id}','mudar',${i.id})">Mudar a hora</button>`
+      + `<button type="button" class="lnk nao" onclick="fizDesfazer(${i.id})">Desfazer</button></span></div></div>`)).join('');
+  if (!feitas.length) h += fizEscolherHtml(e, show ? 'Já vimos — quando?' : 'Já fizemos — quando?');
+  else h += FIZ.id === id && FIZ.modo === 'outra' ? fizEscolherHtml(e, 'Outra vez — quando?', cancelar)
+    : `<button type="button" class="eg fz-outra" onclick="fizModo('${id}','outra')">＋ ${vb} outra vez</button>`;
+  return h;
+}
+function fizPintar(id) {
+  const g = $('ent-fiz');
+  if (g && $('ent-fav')?.dataset.id === id) g.innerHTML = fizGrupoHtml(ENT.get(id));
+}
+function fizModo(id, modo, it) { Object.assign(FIZ, { id, modo: modo || null, it: it ?? null, h: null, dia: null }); fizPintar(id); }
+function fizHora(id, h) { FIZ.id = id; FIZ.h = h; fizPintar(id); }
+function fizDiaPor(id, d) { FIZ.id = id; FIZ.dia = d; FIZ.h = null; fizPintar(id); }
+// Depois de gravar: a folha fica aberta (o registo e o objetivo atualizados)
+// e a lista por trás também.
+function fizRefrescar(id) { Object.assign(FIZ, { id, modo: null, it: null, h: null, dia: null }); fizPintar(id); objRefrescar(id); }
+let _fizOcup = false;                                       // dois toques não gravam duas vezes
+async function fizPor(id, hm) {
+  const e = ENT.get(id);
+  if (!e || _fizOcup) return;
+  _fizOcup = true;
+  try {
+    const it = FIZ.id === id && FIZ.modo === 'mudar' ? PLANO.find((x) => x.id === FIZ.it) : null;
+    if (it) {
+      const dia = horaFeita(it).d, d = { feito_em: isoParis(dia, hm) };
+      await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+      Object.assign(it, d); lsSet('dl_plano', PLANO);
+      toast(`✓ ${e.name} · passou para as ${h0(hm)}`);
+    } else await fizemosAgora(id, null, { ficar: true, dia: fizDia(id), hm });
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+  finally { _fizOcup = false; }
+  fizRefrescar(id);
+}
+async function fizDesfazer(iid) {
+  const it = PLANO.find((x) => x.id === iid);
+  if (!it || !confirm(`Desfazer? ${ENT.get(it.entidade_id)?.name || it.titulo} fica como não feita às ${h0(horaFeita(it).hm)}.`)) return;
+  const d = { feito: false, feito_em: null };
+  try {
+    await sbReq('PATCH', `plano?id=eq.${it.id}`, d, { Prefer: 'return=minimal' });
+    Object.assign(it, d); lsSet('dl_plano', PLANO);
+    toast('Desfeito');
+  } catch (err) { toast('Não gravou: ' + err.message, 1); }
+  fizRefrescar(it.entidade_id);
 }
 
 // ── as favoritas ──
@@ -2500,14 +2641,14 @@ function renderAtracoes() {
   if (ATR_F === 'ela') html += `<p class="atr-dica">👧 Calmas para 3 anos, e as de ❄️ Frozen e 👑 princesas. 📏 <button type="button" class="lnk" onclick="alturaPerguntar()">${ALTURA_ELA
     ? `Ela mede ${cmTxt(ALTURA_ELA)} ✏️` : 'Quanto mede ela?'}</button>${ALTURA_ELA ? ' (só as que ela pode)' : ''}</p>`;
   if (ATR_O === 'top') html += `<p class="atr-dica">🔥 As que têm mais fila nestes dias (a média das 10h às 18h): é onde a malta mais quer ir.</p>`;
-  html += '<div id="atr-aqui"></div><div id="atr-obj"></div><div id="atr-lista"></div>';
+  html += '<div id="atr-aqui"></div><div id="atr-lista"></div>';
   $('s-atr').innerHTML = html;
   atrLista();
   atrGeoAuto();
 }
 
 function atrRefPintar(D) {
-  const el = $({ prox: 'prox-ref', comer: 'comer-ref' }[TAB] || 'atr-ref');
+  const el = $({ plano: 'pl-ref', prox: 'prox-ref', comer: 'comer-ref' }[TAB] || 'atr-ref');
   if (!el) return;
   const ref = D ? D.ref : atrRef();
   const fresco = ref.gps && !ref.aqui && Date.now() - ref.at < 3 * 60000;
@@ -2529,9 +2670,6 @@ function atrLista() {
   atrRefPintar(D);
   const aqEl = $('atr-aqui');
   if (aqEl) aqEl.innerHTML = atrAquiHtml();
-  // 🎯 Os objetivos do dia (não a meio de uma pesquisa).
-  const obEl = $('atr-obj');
-  if (obEl) obEl.innerHTML = ATR_PROC || ATR_Q ? '' : objCartaoHtml(D);
   const linhas = (l) => `<div class="lista">${l.map((x) => atrLinha(x, D)).join('')}</div>`;
   let html = '';
   if (ATR_F === 'feitas') html = feitasHtml(D);
@@ -2609,12 +2747,12 @@ function atrLinha(x, D) {
     const h = HORAS.m[e.id]?.[D.hoje];
     let horas = '';
     if (h && h.a && h.f) {     // só quando conta: fecha daqui a pouco, ou ainda vai abrir
-      // (a funcionar depois da hora de fecho: o /live manda, não se diz nada;
-      // 11/12: o horário dizia 21:00 e às 22:30 ainda havia filas)
+      // (a funcionar depois da hora de fecho dela: o /live manda, não se diz nada)
       const fh = hm2min(h.f) - D.ag;
       if (e.status === 'OPERATING' && fh > 0 && fh <= 90) horas = `<i class="mais">fecha às ${h0(h.f)}</i>`;
       else if (e.status === 'CLOSED' && D.ag < hm2min(h.a)) horas = `abre às ${h0(h.a)}`;
     }
+    if (e.depoisFecho) horas = `o parque fechou às ${h0(e.depoisFecho)}`;
     const { w, t } = x;
     const cmp = t == null ? '' : w != null && w <= t - 10 ? `<i class="menos">🟢 menos do que o costume (~${t})</i>`
       : w != null && w >= t + 15 ? `<i class="mais">🔺 mais do que o costume (~${t})</i>` : ATR_O === 'top' ? '' : `costuma ~${t} min`;
@@ -2919,7 +3057,8 @@ function atrGeoIniciar(manual) {
     // Os minutos a pé mudam com eles: a lista refaz-se quando andaram uns 20 m.
     if (primeira || !ATG.desenhadoEm || metros(ATG.desenhadoEm, ATG.pos) > 20) {
       ATG.desenhadoEm = ATG.pos;
-      if (TAB === 'atr') atrLista();
+      if (TAB === 'plano') planoLista();
+      else if (TAB === 'atr') atrLista();
       else if (TAB === 'prox') proxLista();
       else if (TAB === 'mapa') atrMapaDesenhar();
       else if (TAB === 'comer') comerAtualizar();
@@ -2958,14 +3097,14 @@ function atrOndeEstou() {
    Feito = essa atração ficou marcada nesse dia (este item ou outro dela: o "✓
    Já fizemos", o "Fizemos" do mapa, o "a fazer agora" que acabou); o ○ do
    cartão marca-a agora (fizemosAgora, que prefere o objetivo) e o ✓ desmarca.
-   O cartão fica em cima das Atrações (objCartaoHtml): o dia à vista (hoje,
+   O cartão é o separador 🎯 Plano (objCartaoHtml, renderPlano; até ao build
+   27 estava em cima das Atrações): o dia à vista (hoje,
    por defeito; os outros que faltam num toque), primeiro os com hora (pela
    hora, com "saiam às"), depois "Quando der" (do mais perto), no fim os
    feitos. Os que ficaram por fazer num dia que passou: "➡ Passar para hoje"
    ou esquecê-los. Os de hoje por fazer têm o 🎯 na lista, no mapa (aparecem
    mesmo os de adultos) e nos Próximos. A vigia não os vê (não são marcações). */
 let OBJ_DIA = null;                               // o dia à vista no cartão (null: hoje)
-let OBJ_ABERTO = lsGet('dl_obj_aberto', true);    // o cartão aberto
 const eObjetivo = (i) => !!i.objetivo && !!i.entidade_id;
 const objetivosDe = (dia) => PLANO.filter((i) => eObjetivo(i) && i.dia === dia);
 // Feito: o item que diz que essa atração ficou feita nesse dia (ou null).
@@ -2985,8 +3124,7 @@ function objDiaVer() {
   if (OBJ_DIA && d.includes(OBJ_DIA)) return OBJ_DIA;
   return d.includes(hoje) ? hoje : d[0] || null;
 }
-function objVerDia(d) { OBJ_DIA = d; atrLista(); }
-function objAbrir(v) { if (OBJ_ABERTO !== v) { OBJ_ABERTO = v; lsSet('dl_obj_aberto', v); } }
+function objVerDia(d) { OBJ_DIA = d; planoLista(); }
 // Os de dias que já passaram que ficaram por fazer (e que hoje não estão).
 function objAtras(hoje) {
   const jaHoje = new Set(objetivosDe(hoje).map((o) => o.entidade_id));
@@ -2995,7 +3133,27 @@ function objAtras(hoje) {
     && !jaHoje.has(o.entidade_id) && !vistos.has(o.entidade_id) && vistos.add(o.entidade_id));
 }
 
-// O cartão (em cima das Atrações).
+// ── o separador 🎯 Plano (desde o build 28) ──
+// Pedido: "transpomos a parte dos Objetivos para um novo separador chamado
+// Plano; até pode ser primeiro". Em cima, de onde se contam os minutos a pé e
+// o "a fazer agora"; depois o cartão dos objetivos, sempre aberto.
+function renderPlano() {
+  $('s-plano').innerHTML = '<div id="pl-ref" class="atr-ref"></div><div id="pl-aqui"></div><div id="pl-obj"></div>';
+  planoLista();
+  atrGeoAuto();
+}
+function planoLista() {
+  const el = $('pl-obj');
+  if (!el) return;
+  const a = agoraEm(TZ), ref = atrRef();
+  const D = { hoje: a.data, ag: a.min, ref, pqAqui: parqueOnde(ref) };
+  atrRefPintar(D);
+  const aq = $('pl-aqui');
+  if (aq) aq.innerHTML = atrAquiHtml();
+  el.innerHTML = objCartaoHtml(D) || '<div class="vazio">A viagem acabou ✨ Os objetivos eram para os dias da viagem.</div>';
+}
+
+// O cartão (o separador 🎯 Plano, desde o build 28; antes, em cima das Atrações).
 function objCartaoHtml(D) {
   const dia = objDiaVer();
   if (!dia) return '';
@@ -3009,11 +3167,9 @@ function objCartaoHtml(D) {
   const comHora = porFazer.filter((x) => x.m != null).sort((a, b) => (a.m - b.m) || nm(a, b));
   const semHora = porFazer.filter((x) => x.m == null).sort((a, b) => ((a.d ?? 1e9) - (b.d ?? 1e9)) || nm(a, b));
   const feitos = xs.filter((x) => x.feito).sort((a, b) => String(a.feito.feito_em || '').localeCompare(String(b.feito.feito_em || '')));
-  const prox = comHora.find((x) => !eHoje || x.m >= D.ag - 10) || semHora[0];
-  let html = `<details class="card obj"${OBJ_ABERTO ? ' open' : ''} ontoggle="objAbrir(this.open)"><summary>`
+  let html = `<div class="card obj"><div class="ob-cab">`
     + `<b>🎯 Objetivos · ${objDiaTxt(dia, hoje)}</b>`
-    + (xs.length ? `<span class="ob-n${feitos.length ? '' : ' zero'}">${feitos.length}/${xs.length} ✓</span>` : '')
-    + `<span class="ob-prox">${prox ? `${prox.m != null ? `<b>${h0(hhmm(prox.o.hora))}</b> ` : ''}${esc(objNome(prox.o))}` : ''}</span></summary>`;
+    + (xs.length ? `<span class="ob-n${feitos.length ? '' : ' zero'}">${feitos.length}/${xs.length} ✓</span>` : '') + '</div>';
   const dias = objDias();
   if (dias.length > 1) html += `<div class="seg mini ob-dias">${dias.map((d) => {
     const n = objetivosDe(d).length;
@@ -3034,7 +3190,7 @@ function objCartaoHtml(D) {
     if (feitos.length) html += `<h5 class="ob-h">✓ Feitos</h5>` + feitos.map((x) => objLinhaHtml(x, D, dia)).join('');
     if (!porFazer.length) html += `<p class="ob-dica ob-tudo">🎉 Tudo feito${eHoje ? ' hoje' : ''}!</p>`;
   }
-  html += `<div class="ob-bts"><button type="button" class="btn-sec ob-mais" onclick="abrirObjEscolher('${dia}')">＋ Objetivos</button></div></details>`;
+  html += `<div class="ob-bts"><button type="button" class="btn-sec ob-mais" onclick="abrirObjEscolher('${dia}')">＋ Objetivos</button></div></div>`;
   return html;
 }
 
@@ -3280,7 +3436,8 @@ function objRefrescar(id) {
     if (b) b.outerHTML = objBotaoHtml(id);
   }
   if ($('oe-lista')) objEscLista();
-  if (TAB === 'atr') atrLista();
+  if (TAB === 'plano') planoLista();
+  else if (TAB === 'atr') atrLista();
   else if (TAB === 'mapa') atrMapaDesenhar();
   else if (TAB === 'prox') proxLista();
 }
@@ -3302,7 +3459,7 @@ function abrirObjEscolher(dia) {
     <div id="oe-lista" class="oe-lista"></div>`);
   objEscLista();
 }
-function objEscDia(d) { OE.dia = d; OBJ_DIA = d; objEscLista(); if (TAB === 'atr') atrLista(); }
+function objEscDia(d) { OE.dia = d; OBJ_DIA = d; objEscLista(); if (TAB === 'plano') planoLista(); }
 function objEscFiltro(f) { OE.f = f; objEscLista(); }
 function objEscLista() {
   const el = $('oe-lista');
@@ -3960,9 +4117,11 @@ function comerFocar(id) {
   CM.map.setView(q, Math.max(CM.map.getZoom(), 18));
 }
 
-/* ── ECRÃ AVISOS ─────────────────────────────────────────────────────── */
+/* ── ECRÃ AVISOS ─────────────────────────────────────────────────────────
+   Desde o build 28 sem botão na barra: abre-se em Mais › Notificações (e pelos
+   push, #avisos). As notificações ligam-se em Mais. */
 function renderAvisos() {
-  let html = '<div class="card"><div id="cfg-push" class="push-card"></div></div>';
+  let html = '<button type="button" class="lnk av-voltar" onclick="tab(\'mais\')">‹ Mais</button>';
   const erros = ULTIMA && ULTIMA.erros && ULTIMA.erros.length;
   html += `<div class="card vigia"><b>👀 A vigia</b><span>${ULTIMA && ULTIMA.quando
     ? `Última verificação: ${esc(quandoTxt(ULTIMA.quando))}${erros ? ` · ⚠️ ${esc(ULTIMA.erros.join('; '))}` : ' ✓'}`
@@ -3988,12 +4147,14 @@ function renderMais() {
     <div class="info-l"><span>📲</span><div><b>App oficial Disneyland Paris</b><small>Para as filas virtuais (Princess Pavilion; Rencontre Royale com a Anna e a Elsa) e o Premier Access</small></div></div>
   </div>`;
   const nRasto = RASTO.filter((x) => dataEmParis(new Date(x.t).toISOString()) === agoraEm(TZ).data).length;
+  const nNovos = AVISOS.filter((a) => a.id > lsGet('dl_avisos_vistos', 0)).length;
   html += `<div class="card"><h3>📍 Por onde passámos</h3>
     <p class="mu pequeno">Com a app aberta (e a localização autorizada), a app guarda por onde passam, <b>só neste telemóvel</b>, para contar os minutos a pé mesmo quando o GPS demora.</p>
     <p class="mu pequeno">Hoje: ${nRasto} posição${nRasto === 1 ? '' : 'ões'} guardada${nRasto === 1 ? '' : 's'}.</p>
     ${RASTO.length ? '<div class="botoes"><button type="button" class="btn-sec" onclick="rastoApagar()">Apagar o rasto</button></div>' : ''}</div>`;
   html += `<div class="card"><h3>Notificações</h3><div id="cfg-push" class="push-card"></div>
-    <div class="botoes"><button type="button" class="btn-sec" onclick="pushTeste()">Enviar teste</button>
+    <div class="botoes"><button type="button" class="btn-sec" onclick="tab('avisos')">🔔 Avisos que chegaram${nNovos ? ` <b class="av-n">${nNovos}</b>` : ''}</button>
+    <button type="button" class="btn-sec" onclick="pushTeste()">Enviar teste</button>
     <button type="button" class="btn-sec" onclick="verificarAgora()">Verificar agora</button></div></div>`;
   if (EU_ADMIN) {
     html += `<div class="card"><h3>Quem tem acesso</h3><div id="acessos">${ACESSOS ? ACESSOS.map((a) =>
@@ -4963,11 +5124,11 @@ function arrancarApp() {
   _arrancou = true;
   ordenarPlano();
   DIA = diaPorDefeito();
-  if (!/^#(dia|vivo|atr|mapa|prox|comer|avisos|mais)/.test(location.hash)) {
+  if (!/^#(dia|vivo|plano|atr|mapa|prox|comer|avisos|mais)/.test(location.hash)) {
     // Sem # (abrir a app do ecrã principal): o último separador que usaram
-    // entre Atrações, Mapa, Próximos e Comer (o Plano e o Ao vivo já não existem).
-    const t = lsGet('dl_tab', 'atr');
-    history.replaceState(null, '', '#' + (comGps(t) ? t : 'atr'));
+    // entre Plano, Atrações, Mapa, Próximos e Comer.
+    const t = lsGet('dl_tab', 'plano');
+    history.replaceState(null, '', '#' + (comGps(t) ? t : 'plano'));
   }
   irParaHash();
   iniciarPuxar();
@@ -4976,7 +5137,8 @@ function arrancarApp() {
   // Enquanto está à frente: o plano e os avisos de minuto a minuto (o outro
   // telemóvel pode ter mudado alguma coisa), o ao vivo de 90 em 90 s.
   setInterval(() => {
-    if (document.visibilityState === 'visible') { carregarTudo(false); rastoAmostra(); aquiVerificar(); }
+    // (indexarLive: à hora de fecho do parque as atrações passam a fechadas, mesmo sem rede)
+    if (document.visibilityState === 'visible') { indexarLive(); carregarTudo(false); rastoAmostra(); aquiVerificar(); }
   }, 60000);
   rastoAmostra();
   document.addEventListener('visibilitychange', () => {

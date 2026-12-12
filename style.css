@@ -844,15 +844,8 @@ details.passados[open] > summary::after { content: " ▴"; }
 
 /* ── 🎯 Objetivos do dia (em cima nas Atrações) ── */
 .obj { padding: 12px 14px; background: linear-gradient(135deg, #fff0f5, #fff); border: 1px solid #f3cddc; }
-.obj > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.obj > summary::-webkit-details-marker { display: none; }
-.obj > summary > b { flex: none; font-size: 15px; color: #9c2a5a; }
-.obj > summary::after { content: '›'; flex: none; margin-left: auto; color: var(--mu); font-weight: 700; }
-.obj[open] > summary::after { content: '⌄'; }
 .ob-n { flex: none; font-size: 12px; font-weight: 800; color: #136b45; background: #e4f5ec; border-radius: 999px; padding: 1px 7px; }
 .ob-n.zero { color: var(--mu); background: #f1f3f8; }
-.ob-prox { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--tinta); }
-.obj[open] .ob-prox { display: none; }
 .seg.mini.ob-dias { display: flex; margin: 10px 0 4px; }
 .seg.mini.ob-dias button { flex: 1; }
 .seg.mini.ob-dias button small { font-size: 10px; font-weight: 800; color: #9c2a5a; }
@@ -868,6 +861,14 @@ details.passados[open] > summary::after { content: " ▴"; }
 .ob-dica { margin: 8px 0 0; font-size: 13px; color: var(--mu); }
 .ob-tudo { color: #136b45; font-weight: 700; }
 .ob-bts { display: flex; justify-content: flex-end; margin-top: 8px; }
+/* o separador 🎯 Plano (build 28): o cartão sempre aberto, com o título em cima */
+.ob-cab { display: flex; align-items: baseline; gap: 8px; }
+.ob-cab > b { font-size: 16px; color: #9c2a5a; }
+#s-plano .ob-bts { margin-top: 12px; }
+#s-plano .ob-mais { flex: 1; padding: 10px 12px; font-size: 14px; }
+/* os Avisos (sem botão na barra desde o build 28): o voltar a Mais */
+.av-voltar { display: inline-block; margin: 0 0 10px; font-size: 15px; }
+.av-n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 9px; background: var(--vermelho); color: #fff; font-size: 11px; line-height: 18px; }
 .ob-mais { padding: 7px 12px; font-size: 13px; border-radius: 999px; }
 .ob-atras { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 8px 0 2px; padding: 9px 11px;
   border-radius: 12px; background: #fff7e6; font-size: 13px; color: #7a5c12; }
@@ -1067,11 +1068,26 @@ details.passados[open] > summary::after { content: " ▴"; }
 .eg-tx b { display: block; font-size: 15px; font-weight: 700; }
 .eg-tx small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--mu); }
 .eg-seta { flex: none; font-size: 24px; line-height: 1; color: #a3acbf; }
-.eg select { flex: none; width: 96px; min-height: 38px; padding: 6px 26px 6px 12px; border-radius: 10px; font-weight: 700;
-  font-variant-numeric: tabular-nums; }
-.eg.off .eg-bt { cursor: default; }
-.eg.off .eg-bt:active { opacity: 1; }
-.eg.off .eg-ic { background: #b9c1d1; }
+/* "Já fizemos": tocar na hora marca logo */
+.eg.fz { align-items: flex-start; }
+.eg.fz:active { opacity: 1; }
+.fz-cs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.fz-cs.fz-q { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #cfd6e4; }
+.fz-c { min-width: 46px; border: 1.5px solid #bfe3cf; background: #fff; color: #136b45; border-radius: 999px; padding: 6px 11px;
+  font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fz-c.on { background: var(--verde); border-color: var(--verde); color: #fff; }
+.fz-c:active { transform: scale(.96); }
+/* os dias da viagem (build 28): por cima das horas, outra cor */
+.fz-cs.fz-d { margin: 7px 0 2px; }
+.fz-d .fz-c { min-width: 0; border-color: #d5cdee; color: var(--noite2); }
+.fz-d .fz-c.on { background: var(--noite2); border-color: var(--noite2); color: #fff; }
+.eg-tx small .fz-de { display: block; margin-top: 4px; color: #a05a00; }
+.eg.fz.ok .eg-tx b { color: #136b45; }
+.fz-bts { display: flex; gap: 16px; margin-top: 6px; }
+.fz-bts .lnk { font-size: 13.5px; }
+.lnk.nao { color: #a12a39; }
+.eg-tx small.fz-era { display: inline; font-weight: 600; color: var(--mu); }
+.eg.fz-outra { justify-content: center; padding: 10px 14px; font-size: 13.5px; font-weight: 700; color: #136b45; }
 .ent-aqui { margin: 0 0 6px; padding: 14px; border: 1.5px solid #2f6fed; border-radius: 16px; background: linear-gradient(135deg, #eaf1ff, #f7f9ff); }
 .eq-tit { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 800; color: #2f5bb7; }
 .eq-tit .ic { width: 16px; height: 16px; stroke-width: 1.5; }
