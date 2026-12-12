@@ -10,7 +10,7 @@
    NAVEGAÇÃO); o código deles fica. */
 
 /* ── CONFIG ──────────────────────────────────────────────────────────── */
-const APP_BUILD = 28;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
+const APP_BUILD = 29;   // sobe com o data-build do <body> e o CACHE_NAME do sw.js
 const SB_URL = 'https://gjweqwfbnkgnibhajldc.supabase.co';
 // Chave `anon`, pública por design (protegida por RLS + login). Não é bug.
 const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imdqd2Vxd2ZibmtnbmliaGFqbGRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODExMDk4NzUsImV4cCI6MjA5NjY4NTg3NX0.h6st-RayGhQdsqH7E2Ko-rPWk2QZUpTevO6cbjvlSnk';
@@ -456,19 +456,42 @@ function parqueFechou(cod, a) {
   const h = SCHED[cod]?.[a.data];
   return h && h.abre && h.fecha && hm2min(h.fecha) > hm2min(h.abre) && a.min >= hm2min(h.fecha) ? h.fecha : null;
 }
+// O catálogo das atrações e espetáculos que o /live já deu neste telemóvel
+// (id → { n: nome, t: tipo, c: parque }): dá o nome ao que a fonte deixar de dar.
+let CAT = lsGet('dl_cat', {});
 function indexarLive() {
   ENT = new Map();
   const a = agoraEm(TZ);
+  let novo = false;
   for (const cod of ['dlp', 'daw']) {
     const fechou = parqueFechou(cod, a);
     for (const e of LIVE[cod] || []) {
       const x = Object.assign({}, e, { parque: cod });
       if (fechou && x.entityType === 'ATTRACTION' && x.status === 'OPERATING') Object.assign(x, { status: 'CLOSED', queue: null, depoisFecho: fechou });
       ENT.set(e.id, x);
+      if (e.name && (e.entityType === 'ATTRACTION' || e.entityType === 'SHOW') && CAT[e.id]?.n !== e.name) {
+        CAT[e.id] = { n: e.name, t: e.entityType, c: cod }; novo = true;
+      }
     }
   }
+  if (novo) lsSet('dl_cat', CAT);
+  // Pedido (12/12/2026): "porque é que não encontro o Let's Save Christmas com
+  // a Minnie?" (ontem às 17:17 ainda o puseram como objetivo de hoje, às 10:40).
+  // As Atrações, o Mapa, os Próximos, a lista dos objetivos e a folha só
+  // conheciam o que vem no /live: o que a fonte lá não der num dia some de todo
+  // o lado, mesmo com sessões no horário publicado. Agora entra também o que o
+  // /schedule dele (HORAS) diz que tem sessões ou abre hoje, se se souber o
+  // nome (o CAT, ou um item do plano): semLive, sem estado nem fila, e as
+  // sessões são as do horário publicado (proxSessoes e atrDados já as usam).
+  for (const [id, h] of Object.entries(HORAS.m)) {
+    const d = h[a.data];
+    if (ENT.has(id) || !d || !(d.s?.length || d.a)) continue;
+    const it = CAT[id] ? null : PLANO.find((i) => i.entidade_id === id && (i.tipo === 'atracao' || i.tipo === 'espetaculo')
+      && (i.parque === 'dlp' || i.parque === 'daw'));
+    const c = CAT[id] || (it && { n: it.titulo, t: it.tipo === 'atracao' ? 'ATTRACTION' : 'SHOW', c: it.parque });
+    if (c) ENT.set(id, { id, name: c.n, entityType: c.t, parque: c.c, status: null, semLive: true });
+  }
 }
-indexarLive();
 async function carregarLive(forcar) {
   if (!forcar && Date.now() - LIVE.at < 90000) return false;
   try {
@@ -508,6 +531,7 @@ async function carregarHorarios(forcar) {
 // os dias da viagem e o de hoje. Renova-se de 6 em 6 h
 // (a puxar o ecrã, de hora a hora); um id novo no plano busca-se logo.
 let HORAS = lsGet('dl_horas', { at: 0, m: {} });   // id → { dia: { s: ['13:15', …], a: '09:00', f: '20:00', p: [['09:00', '20:00']] } }
+indexarLive();   // (aqui, e não logo a seguir a ele: precisa do HORAS)
 let _horas = null;
 async function carregarHoras(forcar) {
   if (_horas) return _horas;
@@ -515,6 +539,8 @@ async function carregarHoras(forcar) {
     ...PLANO.filter((i) => i.entidade_id && i.tipo !== 'reserva').map((i) => i.entidade_id),
     ...['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).filter((e) => e.entityType === 'ATTRACTION'
       || (e.entityType === 'SHOW' && !/^Reserved/i.test(e.name))).map((e) => e.id)),
+    // e as que o /live já deu e hoje não dá (o CAT): o horário publicado é o que as mostra
+    ...Object.keys(CAT).filter((id) => !/^Reserved/i.test(CAT[id].n)),
     // os restaurantes, depois de abrirem o separador Comer uma vez
     ...(lsGet('dl_comer_usou', 0) ? comidas().map((r) => r.id) : []),
   ])];
@@ -1960,7 +1986,7 @@ function abrirEntidade(id) {
   } else {
     if (e.status === 'OPERATING') st.push(w != null ? [`${w}<small>min</small>`, 'de fila agora', 'c-' + corEspera(w)] : ['Aberta', 'a funcionar', 'c-curta']);
     else st.push([{ DOWN: 'Parada', CLOSED: 'Fechada', REFURBISHMENT: 'Em obras' }[e.status] || '—',
-      e.depoisFecho ? `o parque fechou às ${h0(e.depoisFecho)}` : 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
+      e.depoisFecho ? `o parque fechou às ${h0(e.depoisFecho)}` : e.semLive ? 'sem dados ao vivo' : 'agora', e.status === 'DOWN' ? 'c-longa' : 'c-fech']);
     if (tip != null) st.push([`~${tip}<small>min</small>`, 'é o costume a esta hora']);
   }
   if (d != null) st.push([`${minutosAPe(d)}<small>min</small>`, 'a pé · ' + mTxt(d)]);
@@ -1978,6 +2004,7 @@ function abrirEntidade(id) {
   const chips = (l, dia) => l.map((h) => `<i${dia !== hoje ? '' : h === prox ? ' class="prox"' : hm2min(h) < a.min - 5 ? ' class="ja"' : ''}>${h0(h)}</i>`).join('');
   const row = (n, html, c = '', on = '') => `<div class="el${c ? ' ' + c : ''}"${on ? ` onclick="${on}"` : ''}><span class="el-ic">${ic(n)}</span><div class="el-tx">${html}</div></div>`;
   const lin = [
+    e.semLive ? row('info', `<b>Hoje não vem no «ao vivo» da fonte</b> (o que a app da Disney mostra agora): ${show ? 'as sessões' : 'as horas'} são as do horário publicado. Confirmem na app oficial.`) : '',
     s.length ? row('relogio', `<b>Sessões hoje</b><span class="ses">${chips(s, hoje)}</span>`) : '',
     sAm.length ? row('calendario', `<b>Amanhã</b><span class="ses">${chips(sAm, amanha)}</span>`) : '',
     hh && hh.a && hh.f ? row('relogio', `Hoje aberta das <b>${h0(hh.a)}</b> às <b>${h0(hh.f)}</b>`) : '',
@@ -2544,8 +2571,9 @@ function atrPassa(e, its) {
   if (ATR_F === 'ela' && (!elaDe(e.id) || !elaPode(e))) return false;
   if (ATR_F === 'fav' && !FAVS.has(e.id)) return false;
   if (ATR_F === 'feitas' && !its.some(feitaMao)) return false;
-  const q = semAcento(ATR_Q.trim());
-  return !q || semAcento(e.name).includes(q);
+  // (sem acentos, apóstrofos nem pontuação: "let’s save" encontra "Let's Save…")
+  const q = nomeNorm(ATR_Q);
+  return !q || nomeNorm(e.name).includes(q);
 }
 // O melhor primeiro (a ordem ⏱ Espera e a cara de um grupo no mapa): o que
 // se pode fazer (a funcionar, ou com sessão hoje) e, nisso, o que se faz mais
@@ -2567,7 +2595,7 @@ function atrDados(op = {}) {
   const porEnt = planoPorEnt();
   const agora = agoraEm(TZ), ag = agora.min, hoje = agora.data;
   const ref = atrRef(), rank = procuraRank(), aq = aquiAtual(), objs = objHoje();
-  const todas = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)).filter((e) => e && atrDoTipo(e)));
+  const todas = [...ENT.values()].filter(atrDoTipo);   // (o /live e o que só vem do horário publicado: semLive)
   const lst = todas.map((e) => {
     const its = (porEnt.get(e.id) || []).slice().sort((a, b) => (a.dia + (a.hora || '')).localeCompare(b.dia + (b.hora || '')));
     if (!op.mapa && !atrPassa(e, its)) return null;
@@ -2734,7 +2762,7 @@ function atrLinha(x, D) {
   let dir = '';
   if (at) dir = e.status === 'OPERATING'
     ? `<span class="espera ${corEspera(x.w)}">${x.w != null ? x.w : '–'}<small>min</small></span>`
-    : `<span class="estado e-${esc(e.status)}">${ESTADO_TXT[e.status] || esc(e.status || '?')}</span>`;
+    : `<span class="estado e-${esc(e.status || 'CLOSED')}">${e.semLive ? 'sem dados' : ESTADO_TXT[e.status] || esc(e.status || '?')}</span>`;
   else if (x.fut.length) {
     const falta = hm2min(x.fut[0]) - D.ag;
     dir = `<span class="sess${falta <= 30 ? ' ja' : ''}"><b>${h0(x.fut[0])}</b><small>${falta <= 0 ? 'agora' : falta <= 90 ? `daqui a ${falta} min` : 'próxima'}</small></span>`;
@@ -2768,6 +2796,7 @@ function atrLinha(x, D) {
       : x.fut.length ? 'a última de hoje' : x.s.length ? 'já não há mais sessões hoje'
       : e.status === 'OPERATING' ? 'espetáculo, sem horário publicado' : 'sem sessões hoje');
   }
+  if (e.semLive) l2 = [l2, '<i>só no horário publicado</i>'].filter(Boolean).join(' · ');
   const l3 = [
     x.aqui ? `<small class="aq">▶ A fazer agora · fica feita às ${h0(hmLocal(new Date(AQUI.fim).toISOString(), TZ))}</small>` : '',
     x.obj ? `<small class="ob">🎯 Objetivo de hoje${x.obj.hora ? ' · às ' + h0(hhmm(x.obj.hora)) : ''}</small>` : '',
@@ -3464,7 +3493,7 @@ function objEscFiltro(f) { OE.f = f; objEscLista(); }
 function objEscLista() {
   const el = $('oe-lista');
   if (!el || !OE.dia) return;
-  const hoje = agoraEm(TZ).data, dia = OE.dia, q = semAcento(OE.q.trim());
+  const hoje = agoraEm(TZ).data, dia = OE.dia, q = nomeNorm(OE.q);
   $('oe-dias').innerHTML = `<div class="seg mini ob-dias">${objDias().map((d) => {
     const n = objetivosDe(d).length;
     return `<button type="button" class="${d === dia ? 'on' : ''}" onclick="objEscDia('${d}')">${objDiaRot(d, hoje)}${n ? ` <small>${n}</small>` : ''}</button>`;
@@ -3472,10 +3501,10 @@ function objEscLista() {
   $('oe-f').innerHTML = [['todas', 'Todas'], ['fav', '★ Favoritas'], ['ela', '👧 Para ela'], ['shows', '🎭 Espetáculos']]
     .map(([f, t]) => `<button type="button" class="chip${OE.f === f ? ' on' : ''}" onclick="objEscFiltro('${f}')">${t}</button>`).join('');
   const vistos = new Set();
-  const lst = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id)))
+  const lst = [...ENT.values()]
     .filter((e) => e && atrDoTipo(e) && !vistos.has(e.id) && vistos.add(e.id))
     .filter((e) => (OE.f !== 'fav' || FAVS.has(e.id)) && (OE.f !== 'ela' || (elaDe(e.id) && elaPode(e)))
-      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || semAcento(e.name).includes(q)))
+      && (OE.f !== 'shows' || e.entityType === 'SHOW') && (!q || nomeNorm(e.name).includes(q)))
     .sort((x, y) => nomeOrdem(x.name).localeCompare(nomeOrdem(y.name)));
   el.innerHTML = lst.map((e) => {
     const o = objDe(e.id, dia), f = o && objFeitoIt(o);
@@ -3513,7 +3542,7 @@ function proxPassa(e) {
 function proxDados() {
   const a = agoraEm(TZ), ag = a.min, hoje = a.data;
   const ref = atrRef(), objs = objHoje();
-  const ents = ['dlp', 'daw'].flatMap((c) => (LIVE[c] || []).map((x) => ENT.get(x.id))).filter((e) => e && atrDoTipo(e));
+  const ents = [...ENT.values()].filter(atrDoTipo);
   const linha = (e, s, dia) => {
     const q = posEnt(e.id);
     return { e, dia, h: s[0], m: hm2min(s[0]), depois: s.slice(1), q, d: q ? metros(ref.p, q) : null, fav: FAVS.has(e.id), ela: elaDe(e.id),
@@ -4383,7 +4412,8 @@ function verItem(id) {
 
 // A atração ou espetáculo com o nome mais parecido (do mesmo parque, se o
 // item o diz): "Let's Sing Christmas! 🎄" ↔ "Let’s Sing Christmas!".
-const nomeNorm = (t) => semAcento(t).replace(/[’'`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// (também as pesquisas: o iPhone escreve "Let’s" e a fonte pode ter "Let's")
+function nomeNorm(t) { return semAcento(t).replace(/[’'`´]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function sugerirEntidade(it) {
   const alvo = nomeNorm(it.titulo);
   if (!alvo) return null;
@@ -5065,8 +5095,10 @@ let _arrancou = false;
 // plano por mostrar. Nunca por baixo de quem está a escrever na folha.
 const redesenhar = () => { if ($('folha').hidden) renderAtual(); };
 function carregarTudo(forcar) {
-  const plano = carregarPlano(), live = carregarLive(forcar);
-  const horas = Promise.allSettled([plano, live]).then(() => carregarHoras(forcar));   // precisa de saber que ids buscar
+  // (o plano e os horários também mudam o ENT: o que só vem do horário publicado)
+  const reindexar = (r) => { indexarLive(); return r; };
+  const plano = carregarPlano().then(reindexar), live = carregarLive(forcar);
+  const horas = Promise.allSettled([plano, live]).then(() => carregarHoras(forcar)).then(reindexar);   // precisa de saber que ids buscar
   return Promise.all([plano, carregarAvisos(), live, carregarHorarios(forcar), carregarMeteo(forcar), carregarLocais(), horas,
     carregarEsperas(forcar), carregarFavoritas()]
     .map((p) => p.then(redesenhar, () => { })));

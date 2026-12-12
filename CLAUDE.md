@@ -101,6 +101,22 @@ Configuration › Redirect URLs, senão o Google devolve para o Site URL.
   de estar em Settings › API › Exposed schemas).
 
 ## Fontes externas
+- **O que a fonte deixa de dar** (desde o build 29; pedido: "porque é que não
+  encontro o Let's Save Christmas com a Minnie?"): as Atrações, o Mapa, os
+  Próximos, a lista dos objetivos e a folha só conheciam o `/live`; o que lá
+  não vinha num dia sumia de todo o lado (e tocar no objetivo não abria nada),
+  mesmo com sessões no horário publicado. O `indexarLive` junta agora ao `ENT`
+  o que o `/schedule` dele (`HORAS`) diz que tem sessões ou abre hoje, com o
+  nome do catálogo `CAT` (`dl_cat`: o que o `/live` já deu neste telemóvel) ou
+  de um item do plano: `semLive` (sem estado nem fila; "só no horário
+  publicado" na linha, "sem dados" numa atração, e na folha "Hoje não vem no
+  «ao vivo» da fonte"). O `carregarHoras` busca também os do `CAT`. As listas
+  saem de `[...ENT.values()]` (não do `LIVE`). O `indexarLive()` de arranque
+  está depois do `let HORAS` (antes dava erro). Não se confirmou se, a 12/12,
+  a fonte o tinha mesmo tirado do `/live` (não havia acesso à fonte na sessão).
+- **As pesquisas** (Atrações e "＋ Objetivos") ignoram acentos, apóstrofos e
+  pontuação (`nomeNorm`): o iPhone escreve "Let’s" e a fonte tanto tem
+  "Let's" como "Let’s".
 - **api.themeparks.wiki** (não oficial; lê a app da Disney): `/live`
   (estado, espera, sessões de HOJE) e `/schedule` (horários dos parques e
   Extra Magic Time). Disneyland Park `dae968d5-…`, Disney Adventure World
@@ -613,4 +629,4 @@ ecrã principal (Partilhar › Adicionar ao ecrã principal).
 ## Versões
 `APP_BUILD` em `app.js` e `data-build` no `<body>` andam juntos; mudar
 também `CACHE_NAME` em `sw.js` quando se muda o que está em cache (agora:
-build 28, `disneyland-v28`).
+build 29, `disneyland-v29`).
